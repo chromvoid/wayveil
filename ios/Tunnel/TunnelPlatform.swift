@@ -13,6 +13,8 @@ final class TunnelPlatform: NSObject, MobilePlatformProtocol {
     private var networkType = "other"
     private var lastPath = ""
     private var closed = false
+    private let packetQueue = DispatchQueue(label: "com.chromvoid.vpn.packets")
+    private var readingPackets = false
     private var bridge: PacketFlowBridge?
 
     init(provider: PacketTunnelProvider) { self.provider = provider }
@@ -116,14 +118,36 @@ final class TunnelPlatform: NSObject, MobilePlatformProtocol {
 
     func startForwarding(configuration: String) throws {
         guard let provider else { throw failure("The VPN provider is unavailable.") }
-        let bridge = try PacketFlowBridge(provider: provider)
-        self.bridge = bridge
-        bridge.start(configuration: configuration)
+        let bridge = try PacketFlowBridge(provider: provider, queue: packetQueue)
+        packetQueue.sync {
+            self.bridge = bridge
+            bridge.start(configuration: configuration)
+            readPacketsIfNeeded()
+        }
     }
 
     func stopForwarding() {
-        bridge?.stop()
-        bridge = nil
+        let previous = packetQueue.sync {
+            let previous = bridge
+            bridge = nil
+            return previous
+        }
+        previous?.stop()
+    }
+
+    // packetFlow allows one outstanding read. Its completion must follow the tunnel
+    // across core replacements and deliver packets to the currently active bridge.
+    private func readPacketsIfNeeded() {
+        guard !readingPackets, bridge != nil, let provider else { return }
+        readingPackets = true
+        provider.packetFlow.readPackets { [weak self] packets, protocols in
+            guard let self else { return }
+            self.packetQueue.async {
+                self.readingPackets = false
+                self.bridge?.sendPackets(packets, protocols: protocols)
+                self.readPacketsIfNeeded()
+            }
+        }
     }
 
     func traffic() -> (txPackets: UInt, txBytes: UInt, rxPackets: UInt, rxBytes: UInt) {
@@ -147,7 +171,7 @@ final class TunnelPlatform: NSObject, MobilePlatformProtocol {
 private final class PacketFlowBridge {
     let generation = UUID()
     private weak var provider: PacketTunnelProvider?
-    private let queue = DispatchQueue(label: "com.chromvoid.vpn.packets")
+    private let queue: DispatchQueue
     private let worker = DispatchQueue(label: "com.chromvoid.vpn.hev")
     private let completion = DispatchGroup()
     private let sourceCancellation = DispatchGroup()
@@ -158,12 +182,19 @@ private final class PacketFlowBridge {
     private var active = false
     private var buffer = [UInt8](repeating: 0, count: 65_539)
 
-    init(provider: PacketTunnelProvider) throws {
+    init(provider: PacketTunnelProvider, queue: DispatchQueue) throws {
         self.provider = provider
+        self.queue = queue
         guard socketpair(AF_UNIX, SOCK_DGRAM, 0, &pair) == 0 else {
             throw NSError(domain: "Wayveil", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not create the VPN packet bridge."])
         }
-        for fd in pair { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+        // Make room for bursts from packetFlow and lwIP on both ends of the bridge.
+        var bufferSize: Int32 = 128 * 1024
+        for fd in pair {
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+            _ = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
+            _ = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
+        }
         guard fcntl(pair[0], F_SETFL, O_NONBLOCK) == 0 else {
             Darwin.close(pair[0]); Darwin.close(pair[1])
             throw NSError(domain: "Wayveil", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not configure the VPN packet bridge."])
@@ -178,7 +209,6 @@ private final class PacketFlowBridge {
         source.setCancelHandler { [sourceCancellation] in sourceCancellation.leave() }
         readSource = source
         source.resume()
-        readPackets()
         hev_socks5_tunnel_reset()
         let descriptor = pair[1]
         completion.enter()
@@ -206,20 +236,13 @@ private final class PacketFlowBridge {
         }
     }
 
-    private func readPackets() {
-        provider?.packetFlow.readPackets { [weak self] packets, protocols in
-            guard let self else { return }
-            self.queue.async {
-                guard self.active else { return }
-                for (packet, family) in zip(packets, protocols) {
-                    var header = family.uint32Value.bigEndian
-                    var framed = Data(bytes: &header, count: 4)
-                    framed.append(packet)
-                    framed.withUnsafeBytes { bytes in
-                        _ = send(self.pair[0], bytes.baseAddress, bytes.count, MSG_DONTWAIT)
-                    }
-                }
-                self.readPackets()
+    func sendPackets(_ packets: [Data], protocols: [NSNumber]) {
+        for (packet, family) in zip(packets, protocols) {
+            var header = family.uint32Value.bigEndian
+            var framed = Data(bytes: &header, count: 4)
+            framed.append(packet)
+            framed.withUnsafeBytes { bytes in
+                _ = send(pair[0], bytes.baseAddress, bytes.count, MSG_DONTWAIT)
             }
         }
     }

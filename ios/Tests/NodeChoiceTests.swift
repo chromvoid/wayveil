@@ -139,16 +139,26 @@ final class NodeChoiceTests: XCTestCase {
         let saved = node("saved", server: "192.0.2.1", endpoints: [endpoint("hy2", "hysteria2", "192.0.2.1"),
             endpoint("cdn", "vless_xhttp_cdn", "edge.example.ru")])
         let winner = node("fast", server: "fast.example.com", endpoints: [
-            endpoint("hy2", "hysteria2", "fast.example.com"), endpoint("reality", "vless_reality", "203.0.113.5"),
+            endpoint("hysteria2.v6", "hysteria2", "2001:db8::5"), endpoint("hysteria2.v4", "hysteria2", "203.0.113.5"),
+            endpoint("reality", "vless_reality", "2001:db8::5"),
             endpoint("cdn", "vless_xhttp_cdn", "edge.example.ru"), endpoint("relay", "vless_reality", "198.51.100.7"),
-            endpoint("cdn-own", "vless_xhttp_cdn", "fast.example.com")])
+            endpoint("cdn-own", "vless_xhttp_cdn", "fast.example.com"),
+            endpoint("relay.test.v6", "hysteria2", "2001:db8::5"), endpoint("relay.test", "hysteria2", "198.51.100.7")])
         let found = NodeCandidates(nodes: [saved, winner], saved: "saved", pinned: false)
         let plan = NodeChoice.startPlan(found, pauses: memoryPauses(), now: now, measurement: NodeMeasurement(
-            latencies: ["saved": 220, "fast": 50], addresses: ["fast.example.com": ["203.0.113.5"]]))
+            latencies: ["saved": 220, "fast": 50], addresses: ["fast.example.com": ["203.0.113.5", "2001:db8::5"]]))
         XCTAssertTrue(plan.won)
         XCTAssertEqual(plan.nodes.map(\.id), ["fast", "saved"])
         XCTAssertEqual(plan.attempts.map { $0.node.id }, ["fast", "saved", "saved"])
-        XCTAssertEqual(try configuredEndpoints(plan.attempts[0].node), ["hy2", "reality"])
+        let direct = ["hysteria2.v6", "hysteria2.v4", "reality"]
+        XCTAssertEqual(try configuredEndpoints(plan.attempts[0].node), direct)
+        let savedWinner = NodeCandidates(nodes: [winner, saved], saved: winner.id, pinned: false)
+        for addresses: [String: Set<String>] in [[:], ["fast.example.com": ["203.0.113.5"]]] {
+            let first = try XCTUnwrap(NodeChoice.startPlan(savedWinner, pauses: memoryPauses(), now: now,
+                measurement: NodeMeasurement(addresses: addresses)).attempts.first)
+            XCTAssertEqual(first.node.id, winner.id)
+            XCTAssertEqual(try configuredEndpoints(first.node), direct)
+        }
         XCTAssertEqual(try configuredEndpoints(plan.attempts[1].node), ["hy2"])
         XCTAssertEqual(try configuredEndpoints(plan.attempts[2].node), ["hy2", "cdn"])
         XCTAssertEqual(plan.attempts[0].full, winner)
@@ -156,7 +166,18 @@ final class NodeChoiceTests: XCTestCase {
         // A normal restart or ticket renewal restores the full set of the selected node.
         let active = ActiveNode(plan.attempts[0].node, full: plan.attempts[0].full)
         XCTAssertTrue(active.narrowed)
-        XCTAssertEqual(try configuredEndpoints(active.whole), ["hy2", "reality", "cdn", "relay", "cdn-own"])
+        func ranked(_ id: String, _ tier: Int) -> JSONValue {
+            .object(["id": .string(id), "kind": .string("hysteria2"), "route_tier": .number(Decimal(tier))])
+        }
+        var rankedFirst = saved
+        rankedFirst.endpoints = [ranked("direct4", 3), ranked("direct6", 1)]
+        var rankedSecond = winner
+        rankedSecond.endpoints = [ranked("relay4", 4), ranked("relay6", 2)]
+        let rankedPlan = NodePlan(nodes: [rankedFirst, rankedSecond], won: true, directSkipped: true)
+        XCTAssertEqual(rankedPlan.attempts.flatMap { $0.node.endpoints.compactMap(\.endpointID) },
+                       ["direct6", "relay6", "direct4", "relay4"])
+        XCTAssertEqual(try configuredEndpoints(active.whole),
+            ["hysteria2.v6", "hysteria2.v4", "reality", "cdn", "relay", "cdn-own", "relay.test.v6", "relay.test"])
         var renewedTicket = winner
         renewedTicket.endpoints = winner.endpoints.map { endpoint in
             guard case .object(var fields) = endpoint else { return endpoint }
@@ -164,7 +185,7 @@ final class NodeChoiceTests: XCTestCase {
             return .object(fields)
         }
         let renewed = active.renewed(renewedTicket)
-        XCTAssertEqual(try configuredEndpoints(renewed.node), ["hy2", "reality"])
+        XCTAssertEqual(try configuredEndpoints(renewed.node), direct)
         XCTAssertEqual(renewed.whole, renewedTicket)
         XCTAssertFalse(ActiveNode(renewed.whole).narrowed)
         let failover = NodeChoice.failoverPlan(found, current: "fast", pauses: memoryPauses(), now: now)

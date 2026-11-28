@@ -4,11 +4,11 @@
     "iOS"
   ],
   "version": "0.1.1",
-  "build": "9",
-  "source_tag": "ios-v0.1.1-build.9",
+  "build": "11",
+  "source_tag": "ios-v0.1.1-build.11",
   "ios": {
     "version": "0.1.1",
-    "build": "9",
+    "build": "11",
     "bundle_identifier": "com.chromvoid.vpn",
     "deployment_target": "16.0",
     "controls_deployment_target": "18.0"
@@ -47,7 +47,10 @@
     "patch": "native/hev/hev-reset-stop.patch",
     "patch_sha256": "c54bea5ad12ce314070b9bb1588d248c2be603ba488cc00898e6d1e1c9d81066",
     "patch_already_applied": true,
-    "excluded_unused_subtree": "third-part/wintun"
+    "excluded_unused_subtree": "third-part/wintun",
+    "apple_tcp_patch": "native/hev/hev-tcp-output-backpressure.patch",
+    "apple_tcp_patch_sha256": "68a5a3fc85a9fffb6a5f8f6e1c932ccf19c8e0ab432fcbfe776440b3c30ca8d5",
+    "apple_tcp_patch_already_applied": true
   },
   "go": "1.27.3",
   "gomobile": "0.1.12",

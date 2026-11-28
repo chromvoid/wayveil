@@ -5,7 +5,7 @@ struct VPNControlValue {
     let statusKey: String
 }
 
-func vpnControlValue(for status: NEVPNStatus?) -> VPNControlValue {
+func vpnControlValue(for status: NEVPNStatus?, onDemand: Bool = false) -> VPNControlValue {
     switch status {
     case .connecting?:
         return VPNControlValue(isOn: true, statusKey: "connecting")
@@ -15,9 +15,30 @@ func vpnControlValue(for status: NEVPNStatus?) -> VPNControlValue {
         return VPNControlValue(isOn: true, statusKey: "reconnecting")
     case .disconnecting?:
         return VPNControlValue(isOn: false, statusKey: "stopping")
+    case .disconnected? where onDemand:
+        return VPNControlValue(isOn: true, statusKey: "reconnecting")
     case .disconnected?, .invalid?, nil:
         return VPNControlValue(isOn: false, statusKey: "disconnected")
     @unknown default:
         return VPNControlValue(isOn: false, statusKey: "disconnected")
     }
 }
+
+#if os(iOS)
+extension NETunnelProviderManager {
+    func enableReconnect() {
+        onDemandRules = [NEOnDemandRuleConnect()]
+        isOnDemandEnabled = true
+    }
+
+    // Persist the user's off switch before stopping, so network traffic cannot restart the tunnel.
+    func stopUserConnection() async throws {
+        if isOnDemandEnabled {
+            isOnDemandEnabled = false
+            try await saveToPreferences()
+            try await loadFromPreferences()
+        }
+        connection.stopVPNTunnel()
+    }
+}
+#endif

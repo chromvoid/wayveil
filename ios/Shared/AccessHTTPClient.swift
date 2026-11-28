@@ -22,6 +22,10 @@ struct AccessHTTPClient: Sendable {
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let appVersion { request.setValue(appVersion, forHTTPHeaderField: "X-Wayveil-App-Version") }
+        if path == "/v1/catalog" { request.setValue("ipv6-first", forHTTPHeaderField: "X-Wayveil-Endpoint-Policy") }
+        #if os(iOS)
+        if path == "/v1/catalog" { request.setValue("ios", forHTTPHeaderField: "X-Wayveil-Platform") }
+        #endif
         let data: Data
         let response: HTTPURLResponse
         do { (data, response) = try await transport(request) }

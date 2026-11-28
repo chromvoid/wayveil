@@ -784,7 +784,7 @@ private struct AboutView: View {
                         Link(L("privacy_policy"), destination: URL(string: "https://link.chromvoid.com/privacy")!)
                             .frame(minHeight: 44)
                         #if os(iOS)
-                        Link(L("source_code"), destination: URL(string: "https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.9")!)
+                        Link(L("source_code"), destination: URL(string: "https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.11")!)
                         #else
                         Link(L("source_code"), destination: URL(string: "https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.0-build.8")!)
                         #endif

@@ -323,11 +323,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         failover.track(now: uptime, node: active.node.id, connected: phase == .connected,
                        reconnecting: phase == .reconnecting, network: online && awake)
         let now = uptime
-        guard switchID == nil, online, awake, let found = failover.found, !found.pinned, failover.due(now: now) else { return }
+        let retryCurrent = active.narrowed && active.node.endpoints.contains { $0.routeTier != nil }
+        guard switchID == nil, online, awake, let found = failover.found, !found.pinned || retryCurrent,
+              failover.due(now: now) else { return }
         let wallNow = Date().timeIntervalSince1970
-        failover.pause(active.node.id, wallNow: wallNow)
+        if !found.pinned { failover.pause(active.node.id, wallNow: wallNow) }
         let plan = NodeChoice.failoverPlan(found, current: active.node.id, pauses: pauses, now: wallNow,
-            measurement: measurement, skipDirect: Self.directPass.skipped(now: wallNow))
+            measurement: measurement, skipDirect: Self.directPass.skipped(now: wallNow),
+            retryCurrent: retryCurrent)
         guard !plan.nodes.isEmpty else { failover.switched(now: now); return }
         failover.beginSwitch()
         logger.info("Node \(active.node.id, privacy: .public) kept reconnecting, trying \(plan.nodes.map(\.id).joined(separator: ","), privacy: .public)")
@@ -677,6 +680,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        logger.notice("Stopping VPN tunnel, system reason=\(reason.rawValue, privacy: .public)")
         setPhase(.stopping)
         workQueue.async {
             self.cleanup()

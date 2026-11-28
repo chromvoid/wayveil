@@ -31,7 +31,7 @@ struct VPNControlProvider: ControlValueProvider {
 
     func currentValue() async throws -> VPNControlValue {
         let manager = try? await loadControlManager()
-        return vpnControlValue(for: manager?.connection.status)
+        return vpnControlValue(for: manager?.connection.status, onDemand: manager?.isEnabled == true && manager?.isOnDemandEnabled == true)
     }
 }
 
@@ -67,7 +67,8 @@ struct SetVPNStateIntent: SetValueIntent {
                 guard try ProfileStore.read() != nil else {
                     return result
                 }
-                if !manager.isEnabled {
+                if !manager.isEnabled || !manager.isOnDemandEnabled {
+                    manager.enableReconnect()
                     manager.isEnabled = true
                     try await manager.saveToPreferences()
                     try await manager.loadFromPreferences()
@@ -75,9 +76,11 @@ struct SetVPNStateIntent: SetValueIntent {
                 guard let session = manager.connection as? NETunnelProviderSession else {
                     throw NEVPNError(.configurationInvalid)
                 }
-                try session.startTunnel(options: nil)
+                if ![.connecting, .connected, .reasserting].contains(session.status) {
+                    try session.startTunnel(options: nil)
+                }
             } else {
-                manager.connection.stopVPNTunnel()
+                try await manager.stopUserConnection()
             }
         } catch {
             return result

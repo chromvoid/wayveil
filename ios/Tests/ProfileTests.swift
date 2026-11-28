@@ -19,6 +19,9 @@ final class ProfileTests: XCTestCase {
             (.invalid, false, "disconnected"),
             (nil, false, "disconnected")
         ]
+        let waiting = vpnControlValue(for: .disconnected, onDemand: true)
+        XCTAssertTrue(waiting.isOn)
+        XCTAssertEqual(waiting.statusKey, "reconnecting")
         for (status, isOn, statusKey) in cases {
             let value = vpnControlValue(for: status)
             XCTAssertEqual(value.isOn, isOn, String(describing: status))
@@ -831,6 +834,12 @@ extension ProfileTests {
             endpoints: endpoints))
         XCTAssertNil(withoutPreference["preferred_endpoint"])
         XCTAssertTrue(try XCTUnwrap(withoutPreference["endpoints"] as? NSArray).isEqual(to: accessEndpoints))
+        let relay = JSONValue.object(["id": .string("relay.test.v6"), "kind": .string("hysteria2")])
+        let rememberedRelay = try object(TunnelConfiguration.make(profile: profile, base: base,
+            endpoints: [relay] + endpoints, preferredEndpoint: "relay.test.v6"))
+        XCTAssertNil(rememberedRelay["preferred_endpoint"])
+        let ordered = try XCTUnwrap(rememberedRelay["endpoints"] as? [[String: Any]])
+        XCTAssertEqual(ordered.last?["id"] as? String, "relay.test.v6")
     }
 }
 
@@ -918,6 +927,7 @@ extension ProfileTests {
         XCTAssertTrue(try XCTUnwrap(enroll["name"] as? String).hasPrefix("Mac "))
         #else
         XCTAssertEqual(enroll["platform"] as? String, "ios")
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "X-Wayveil-Platform") }, [nil, "ios", "ios"])
         let name = try XCTUnwrap(enroll["name"] as? String)
         XCTAssertTrue(name.hasPrefix("iPhone ") || name.hasPrefix("iPad "))
         #endif

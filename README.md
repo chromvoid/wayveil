@@ -1,13 +1,13 @@
 # Wayveil for iOS
 
-Source for Wayveil TestFlight 0.1.1 (9), tag `ios-v0.1.1-build.9`. The SwiftUI client imports connection profiles and invitations. Its packet tunnel uses the ChromVoid Hysteria mobile core and HEV SOCKS5 tunnel. The app and tunnel require iOS 16 or later. The Control Center extension requires iOS 18 or later.
+Source for Wayveil TestFlight 0.1.1 (11), tag `ios-v0.1.1-build.11`. The SwiftUI client imports connection profiles and invitations. Its packet tunnel uses the ChromVoid Hysteria mobile core and HEV SOCKS5 tunnel. The app and tunnel require iOS 16 or later. The Control Center extension requires iOS 18 or later.
 
 ## Source version
 
 - The app bundle identifier is `com.chromvoid.vpn`. The Xcode project contains the app, PacketTunnel, WayveilControls and the existing iOS unit tests. The routing document and test fixtures live under `routing/`.
 - `third_party/hysteria` contains the mobile package, its tests and the build inputs for the local core and extras modules. The runtime sources come from the [public Hysteria fork at 0f312949](https://github.com/chromvoid/hysteria/tree/0f3129498a2022aca3cd82e513c80595b0313d99).
 - The mobile module replaces `github.com/xtls/xray-core v1.260327.0` with the [ChromVoid Xray-core fork at c8acf0a4](https://github.com/chromvoid/Xray-core/tree/c8acf0a4a9ab4a26f6108a1ade355d8ffda513de). Go dependencies and gomobile/gobind v0.1.12 are included in `third_party/hysteria/app/vendor`. The module files, checksums, replacement directives and `vendor/modules.txt` record the dependency versions.
-- `third_party/hev` contains [HEV at 55cc2efc](https://github.com/heiher/hev-socks5-tunnel/tree/55cc2efc280f3a72ffc60ce856772b57f5122e9c) with its four submodules expanded. The lifecycle patch in `native/hev` is already applied. Submodule revisions and the patch digest are in `SOURCE.json`.
+- `third_party/hev` contains [HEV at 55cc2efc](https://github.com/heiher/hev-socks5-tunnel/tree/55cc2efc280f3a72ffc60ce856772b57f5122e9c) with its four submodules expanded. The lifecycle and Apple packet backpressure patches in `native/hev` are already applied. Submodule revisions and patch digests are in `SOURCE.json`.
 
 The public project selects the iOS targets and icon assets from the shared Apple project. The mobile core tests use example endpoints and check the vendored dependency graph. Upstream Go ignore files are omitted so all vendor sources are tracked. The bundled notices identify the Xray revision used by this build.
 
@@ -46,6 +46,6 @@ Preserve the component licenses under `third_party`, `native/hev/LICENSE` and th
 
 ## Links
 
-- [Versioned source](https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.9)
+- [Versioned source](https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.11)
 - [Privacy](https://link.chromvoid.com/privacy)
 - [Support](https://link.chromvoid.com/support)

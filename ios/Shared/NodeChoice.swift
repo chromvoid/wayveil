@@ -79,14 +79,18 @@ enum NodeChoice {
 
     /// The nodes a tunnel that keeps reconnecting on `current` moves to, in order; none when the user pinned a node.
     static func failoverPlan(_ found: NodeCandidates, current: String, pauses: NodePauses, now: TimeInterval,
-                             measurement: NodeMeasurement = NodeMeasurement(), skipDirect: Bool = false) -> NodePlan {
-        NodePlan(nodes: found.pinned ? [] : pauses.order(found.nodes.filter { $0.id != current }, now: now),
+                             measurement: NodeMeasurement = NodeMeasurement(), skipDirect: Bool = false,
+                             retryCurrent: Bool = false) -> NodePlan {
+        let candidates = found.pinned
+            ? found.nodes.filter { retryCurrent && $0.id == current }
+            : found.nodes.filter { retryCurrent || $0.id != current }
+        return NodePlan(nodes: pauses.order(candidates, now: now),
                  directSkipped: skipDirect, addresses: measurement.addresses)
     }
 
     /**
-     Narrows a node to its direct transports: the endpoints whose server is the node's measured server, by name or by
-     address, apart from CDN endpoints; `addresses` holds what names resolved to. A latency measured to the node's
+     Narrows a node to transports at the exit's name or addresses, including the explicit catalog addresses when
+     device DNS is unavailable. CDN and managed relay endpoints are excluded. A latency measured to the node's
      server says nothing about a tunnel through another host, so the direct pass runs on these alone.
      A node without endpoints runs on its profile, which is direct. Nil for a node without direct transports.
      */
@@ -94,11 +98,19 @@ enum NodeChoice {
         guard let server = node.profile?.server else { return nil }
         guard !node.endpoints.isEmpty else { return node }
         func of(_ host: String) -> Set<String> { literalAddress(host).map { [$0] } ?? addresses[host] ?? [] }
-        let own = of(server)
+        var own = of(server)
+        for case .object(let fields) in node.endpoints {
+            guard fields["kind"] == .string("hysteria2"), case .string(let id)? = fields["id"],
+                  id == "hysteria2" || id == "hysteria2.v6" || id == "hysteria2.v4",
+                  case .string(let host)? = fields["server"], let ip = literalAddress(host) else { continue }
+            own.insert(ip)
+        }
         var direct = node
         direct.endpoints = node.endpoints.filter { endpoint in
+            if let tier = endpoint.routeTier { return tier == 1 || tier == 3 }
             guard case .object(let fields) = endpoint, case .string(let host)? = fields["server"], !host.isEmpty else { return false }
             if case .string("vless_xhttp_cdn")? = fields["kind"] { return false }
+            if endpoint.isManagedRelayEndpoint { return false }
             return host == server || !of(host).isDisjoint(with: own)
         }
         return direct.endpoints.isEmpty ? nil : direct
@@ -131,7 +143,7 @@ enum NodeChoice {
         guard let pinnedTo else { return true }
         // A cached catalog can offer the first ready node while an unchanged pin is still activating.
         let selected = found.pinned && pinnedTo == found.saved ? found.nodes.first?.id : pinnedTo
-        return attempt.node.id == selected && !attempt.direct && attempt.full == nil
+        return attempt.node.id == selected && (attempt.ranked || !attempt.direct && attempt.full == nil)
     }
 
     private static func names(_ nodes: [CatalogNode]) -> Set<String> {
@@ -321,6 +333,20 @@ struct NodePlan: Equatable {
     var addresses: [String: Set<String>] = [:]
 
     var attempts: [NodeAttempt] {
+        if nodes.contains(where: { $0.endpoints.contains { $0.routeTier != nil } }) {
+            return (1...5).flatMap { tier in
+                nodes.compactMap { node in
+                    if node.endpoints.isEmpty { return tier == 5 ? NodeAttempt(node: node) : nil }
+                    let points = node.endpoints.filter { ($0.routeTier ?? 5) == tier }
+                    guard !points.isEmpty else { return nil }
+                    var candidate = node
+                    candidate.endpoints = points
+                    let last = node.endpoints.allSatisfy { ($0.routeTier ?? 5) <= tier }
+                    return NodeAttempt(node: candidate, direct: tier == 1 || tier == 3, last: last,
+                                       full: candidate == node ? nil : node, ranked: true)
+                }
+            }
+        }
         var attempts: [NodeAttempt] = []
         if !directSkipped {
             for (index, node) in nodes.enumerated() {
@@ -339,6 +365,7 @@ struct NodeAttempt: Equatable {
     var direct = false
     var last = true
     var full: CatalogNode? = nil
+    var ranked = false
 }
 
 /// Process memory only, with wall-clock deadlines; shared across successive provider instances/connections.
