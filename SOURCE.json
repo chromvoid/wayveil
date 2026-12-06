@@ -4,11 +4,11 @@
     "iOS"
   ],
   "version": "0.1.1",
-  "build": "11",
-  "source_tag": "ios-v0.1.1-build.11",
+  "build": "14",
+  "source_tag": "ios-v0.1.1-build.14",
   "ios": {
     "version": "0.1.1",
-    "build": "11",
+    "build": "14",
     "bundle_identifier": "com.chromvoid.vpn",
     "deployment_target": "16.0",
     "controls_deployment_target": "18.0"
@@ -58,7 +58,7 @@
   "xcodegen": "2.46.0",
   "build_verification": "Unsigned arm64 iOS Release build of Wayveil with PacketTunnel and WayveilControls",
   "ios_tests": {
-    "passed": 102,
+    "passed": 104,
     "failures": 0,
     "skipped": 0,
     "simulator": "iOS 27.2 (24B8117)"

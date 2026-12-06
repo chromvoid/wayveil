@@ -9,6 +9,90 @@ import NetworkExtension
 final class ProfileTests: XCTestCase {
     private let link = "hy2://user%3Ap%2Bass@vpn.example.com:8443?sni=gateway.example.com&obfs=salamander&obfs-password=mask%2Bword#Friends"
 
+    #if os(iOS)
+    func testVPNDiagnosticStartAndStopAttribution() {
+        let action = UUID()
+        for source in [VPNActionSource.app, .controlCenter] {
+            let fields = VPNDiagnostics.startFields(VPNDiagnostics.startOptions(source, action: action))
+            XCTAssertEqual(fields, ["action.id": action.uuidString, "source": source.rawValue, "action.link": "start_options"])
+        }
+        for options: [String: NSObject]? in [nil, [:], ["wayveil.source": "app" as NSString]] {
+            XCTAssertEqual(VPNDiagnostics.startFields(options), ["source": "system_or_unspecified"])
+        }
+        let installation = UUID()
+        let now = Date()
+        let previous = NETunnelProviderProtocol()
+        let tunnel = NETunnelProviderProtocol()
+        let older = UUID()
+        func prepare(_ profile: NETunnelProviderProtocol, _ id: UUID) {
+            VPNDiagnostics.prepareStart(profile, source: .app, action: id, installation: installation, now: now)
+        }
+        func start(_ profile: NETunnelProviderProtocol, options: [String: NSObject]? = nil, after: TimeInterval = 1) -> [String: String] {
+            VPNDiagnostics.startFields(options, tunnel: profile, installation: installation, now: now.addingTimeInterval(after))
+        }
+        let system = ["source": "system_or_unspecified"]
+        prepare(previous, older)
+        prepare(tunnel, action)
+        XCTAssertEqual(start(previous), system)
+        XCTAssertEqual(start(tunnel), ["source": "app", "action.id": action.uuidString, "action.link": "saved_configuration"])
+        XCTAssertEqual(start(tunnel), system)
+
+        prepare(tunnel, action)
+        let direct = VPNDiagnostics.startOptions(.controlCenter, action: older)
+        XCTAssertEqual(start(tunnel, options: direct)["action.id"], older.uuidString)
+        XCTAssertEqual(start(tunnel), system)
+        prepare(tunnel, action)
+        XCTAssertEqual(start(previous, options: VPNDiagnostics.startOptions(.app, action: action))["action.id"], action.uuidString)
+        XCTAssertEqual(start(tunnel), system)
+        prepare(tunnel, action)
+        XCTAssertEqual(start(tunnel, after: 121), system)
+        prepare(tunnel, action)
+        VPNDiagnostics.discardStart(action, installation: installation)
+        XCTAssertEqual(start(tunnel), system)
+        XCTAssertEqual(VPNDiagnostics.stopReason(.userInitiated), "user_initiated")
+        XCTAssertEqual(VPNDiagnostics.stopReason(.noNetworkAvailable), "no_network")
+    }
+
+    func testVPNDiagnosticQueueSurvivesFailedDeliveryAndAcknowledgesOnlyItsBatch() async throws {
+        let installation = UUID()
+        let event = VPNDiagnosticEvent("network.path", ["state": "unavailable"], device: "local-enrollment")
+        let stop = VPNDiagnosticEvent("tunnel.stop", ["reason": "user_initiated"], device: nil)
+        VPNDiagnostics.enqueue(event, installation: installation)
+        let offline = AccessHTTPClient { _ in throw URLError(.notConnectedToInternet) }
+        let first = VPNDiagnostics.pending(installation)
+        XCTAssertEqual(first.map(\.id), [event.id])
+        VPNDiagnostics.enqueue(stop, installation: installation)
+        do {
+            try await VPNDiagnostics.deliver(first, installation: installation, token: "", client: offline)
+            XCTFail("Offline upload succeeded")
+        } catch {}
+        XCTAssertEqual(Set(VPNDiagnostics.pending(installation).map(\.id)), Set([event.id, stop.id]))
+        let client = AccessHTTPClient { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://link.chromvoid.com/v1/telemetry/logs")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
+            let body = try XCTUnwrap(request.httpBody)
+            XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("local-enrollment"))
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let resource = try XCTUnwrap((root["resourceLogs"] as? [[String: Any]])?.first)
+            let scope = try XCTUnwrap((resource["scopeLogs"] as? [[String: Any]])?.first)
+            let record = try XCTUnwrap((scope["logRecords"] as? [[String: Any]])?.first)
+            XCTAssertEqual(record["eventName"] as? String, "network.path")
+            XCTAssertEqual(record["timeUnixNano"] as? String, String(event.milliseconds * 1_000_000))
+            let attributes = try XCTUnwrap(record["attributes"] as? [[String: Any]])
+            let identifier = attributes.first { $0["key"] as? String == "event.id" }
+            XCTAssertEqual((identifier?["value"] as? [String: String])?["stringValue"], event.id.uuidString)
+            return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        try await VPNDiagnostics.deliver(first, installation: installation, token: "test-token", client: client)
+        XCTAssertEqual(VPNDiagnostics.pending(installation).map(\.id), [stop.id])
+        let acknowledge = AccessHTTPClient { request in
+            (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        try await VPNDiagnostics.deliver([stop], installation: installation, token: "", client: acknowledge)
+        XCTAssertTrue(VPNDiagnostics.pending(installation).isEmpty)
+    }
+    #endif
+
     func testVPNControlValueMapsEveryStatus() {
         let cases: [(NEVPNStatus?, Bool, String)] = [
             (.connecting, true, "connecting"),

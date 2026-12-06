@@ -22,6 +22,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var networkGeneration = 0
     private var probeInFlight = false
     private var needsReconnect = false
+    private var reconnectReason = "health_check_overdue"
+    private var reportedRetry: String?
     private var online = true
     private var awake = true
     private var metrics = TunnelMetrics(totals: ProfileStore.tunnelMetricsTotals)
@@ -53,6 +55,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             startupCompletion = completionHandler
             sessionID = UUID()
             let session = sessionID
+            #if os(iOS)
+            diagnostic("tunnel.start", VPNDiagnostics.startFields(options, tunnel: protocolConfiguration as? NETunnelProviderProtocol))
+            #endif
+            reportedRetry = nil
+            reconnectReason = "health_check_overdue"
             accessError = nil
             do {
                 guard phase != .stopping else { throw CancellationError() }
@@ -62,7 +69,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     let pauses = NodePauses.stored()
                     self.pauses = pauses
                     failover = NodeFailover(pauses: pauses)
-                    let platform = TunnelPlatform(provider: self)
+                    let platform = TunnelPlatform(provider: self, session: sessionID)
                     self.platform = platform
                     try platform.startMonitoring()
                     Self.directPass.onNetwork(platform.networkSignature)
@@ -120,7 +127,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func startConnection(profile: ConnectionProfile) throws {
         let base = try RoutingDocument.bundled()
         let overrides = (try? RoutingOverrideStore.read()) ?? .empty
-        let platform = TunnelPlatform(provider: self)
+        let platform = TunnelPlatform(provider: self, session: sessionID)
         self.platform = platform
         guard phase != .stopping else { throw CancellationError() }
         let config = try configuration(profile, node: nil, base: base, overrides: overrides)
@@ -237,7 +244,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let cancelled = phase == .stopping || error is CancellationError
         if let failure = error as? AccessFailure { accessError = failure.code }
         cleanup()
-        if !cancelled { setPhase(.error) }
+        if !cancelled { setPhase(.error, reason: "startup_failed") }
         finishStartup(failure("Could not start the VPN. Check the profile and VPN permission."))
     }
 
@@ -266,7 +273,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                         self.failover?.catalog(now: self.uptime, found: nil)
                         if error.terminal {
                             self.cleanup()
-                            self.setPhase(.error)
+                            self.setPhase(.error, reason: "access_ended")
                             self.cancelTunnelWithError(error)
                         }
                     }
@@ -301,6 +308,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             return
         }
         let next = NodeChoice.failoverPlan(found, current: node.id, pauses: pauses, now: Date().timeIntervalSince1970)
+        diagnostic("tunnel.core_restart_requested", ["reason": changed ? "catalog_changed" : "ticket_renewal"])
         startBeside(NodePlan(nodes: [node] + next.nodes), pausing: !found.pinned, failover: false)
     }
 
@@ -334,6 +342,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         guard !plan.nodes.isEmpty else { failover.switched(now: now); return }
         failover.beginSwitch()
         logger.info("Node \(active.node.id, privacy: .public) kept reconnecting, trying \(plan.nodes.map(\.id).joined(separator: ","), privacy: .public)")
+        diagnostic("tunnel.core_restart_requested", ["reason": "node_failover"])
         startBeside(plan, pausing: true, failover: true)
     }
 
@@ -424,14 +433,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             return
         }
         let previous = activeNode?.id
-        setPhase(.reconnecting)
+        let cause = isFailover ? "node_failover" : "managed_core_replacement"
+        diagnostic("tunnel.core_restart", ["reason": cause])
+        setPhase(.reconnecting, reason: cause)
         networkGeneration += 1
         platform.stopForwarding()
         closeEngine()
         do { try use(replacement, node: node, full: attempt.full, profile: profile) }
         catch {
             cleanup()
-            setPhase(.error)
+            setPhase(.error, reason: "replacement_failed")
             cancelTunnelWithError(failure("Could not refresh the VPN connection."))
             return
         }
@@ -557,9 +568,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         if NodeChoice.onDirect(node, endpoint: endpoint, addresses: addresses) { Self.directPass.reset() }
     }
 
-    func networkChanged(available: Bool) {
+    func networkChanged(on platform: TunnelPlatform, available: Bool) {
         workQueue.async { [weak self] in
-            guard let self else { return }
+            guard let self, self.platform === platform else { return }
+            self.reconnectReason = available ? "network_changed" : "network_lost"
             self.networkGeneration += 1
             Self.directPass.reset()
             if let platform = self.platform { Self.directPass.onNetwork(platform.networkSignature) }
@@ -568,7 +580,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             guard self.engine != nil else { return }
             self.lastSuccess = .distantPast
             self.needsReconnect = true
-            if self.phase == .connected { self.setPhase(.reconnecting) }
+            if self.phase == .connected { self.setPhase(.reconnecting, reason: self.reconnectReason) }
             if self.failover?.attempting == true { self.trackFailover() }
             if available { self.requestProbe() }
             self.trackFailover()
@@ -581,7 +593,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                   self.platform?.forwardingGeneration == generation else { return }
             self.logger.error("HEV packet forwarding stopped with code \(result, privacy: .public)")
             self.cleanup()
-            self.setPhase(.error)
+            self.setPhase(.error, reason: "forwarding_stopped")
             self.cancelTunnelWithError(self.failure("VPN packet forwarding stopped."))
         }
     }
@@ -591,17 +603,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let interval = Date().timeIntervalSince(lastProbe)
         if online && awake && interval >= (needsReconnect ? 5 : 30) { requestProbe() }
         let healthy = online && awake && Date().timeIntervalSince(lastSuccess) < 45
-        if healthy { setPhase(.connected) }
-        else if Date().timeIntervalSince(started) > 8 || phase == .connected { setPhase(.reconnecting) }
+        if healthy { setPhase(.connected, reason: "health_check_passed") }
+        else if Date().timeIntervalSince(started) > 8 || phase == .connected {
+            let reason = !online ? "network_lost" : (!awake ? "sleep" : reconnectReason)
+            setPhase(.reconnecting, reason: reason)
+        }
         trackFailover()
     }
 
     private func requestProbe() {
         guard let engine, let platform, online, awake, !probeInFlight, switchID == nil, phase != .stopping else { return }
+        if needsReconnect, reportedRetry != reconnectReason {
+            diagnostic("tunnel.reconnect", ["reason": reconnectReason])
+            reportedRetry = reconnectReason
+        }
         // A node started on its direct transports reconnects on its full set: its core restarts beside the running one.
         if needsReconnect, let active, active.narrowed {
             needsReconnect = false
             lastProbe = Date()
+            diagnostic("tunnel.core_restart_requested", ["reason": "retry_all_transports"])
             startBeside(NodePlan(nodes: [active.whole]), pausing: false, failover: false)
             return
         }
@@ -642,7 +662,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     return
                 }
                 self.lastSuccess = healthy ? Date() : .distantPast
-                if !healthy { self.needsReconnect = true }
+                if healthy {
+                    self.reportedRetry = nil
+                    self.reconnectReason = "health_check_overdue"
+                } else {
+                    self.needsReconnect = true
+                    self.reconnectReason = "health_check_failed"
+                }
                 self.checkFreshness()
                 self.logHealth()
             }
@@ -653,8 +679,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         stateLock.lock(); defer { stateLock.unlock() }; return state
     }
 
-    private func setPhase(_ value: TunnelPhase) {
-        stateLock.lock(); state = value; stateLock.unlock()
+    // Called on workQueue so the event always carries the session that produced it.
+    private func diagnostic(_ name: String, _ fields: [String: String]) {
+        #if os(iOS)
+        var fields = fields
+        fields["session.id"] = sessionID.uuidString
+        VPNDiagnostics.record(name, fields)
+        #endif
+    }
+
+    private func setPhase(_ value: TunnelPhase, reason: String? = nil) {
+        stateLock.lock()
+        let previous = state
+        state = value
+        stateLock.unlock()
+        if let reason, previous != value {
+            diagnostic("tunnel.phase", ["tunnel.phase.from": previous.rawValue, "tunnel.phase.to": value.rawValue, "reason": reason])
+        }
         if value == .reconnecting { reasserting = true }
         else if value == .connected { reasserting = false }
     }
@@ -683,15 +724,53 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         logger.notice("Stopping VPN tunnel, system reason=\(reason.rawValue, privacy: .public)")
         setPhase(.stopping)
         workQueue.async {
+            #if os(iOS)
+            self.diagnostic("tunnel.stop", ["reason": VPNDiagnostics.stopReason(reason), "system.code": String(reason.rawValue)])
+            #endif
             self.cleanup()
             self.finishStartup(self.failure("The VPN connection was cancelled."))
             self.setPhase(.disconnected)
+            #if os(iOS)
+            if reason == .userInitiated {
+                // Settings and the system Control Center button bypass the app's disconnect handler.
+                // Finish the stop only after the user's choice has been saved.
+                let session = self.sessionID
+                Task {
+                    await self.disableOnDemandAfterUserStop(session: session)
+                    completionHandler()
+                }
+                return
+            }
+            #endif
             completionHandler()
         }
     }
 
+    #if os(iOS)
+    private func disableOnDemandAfterUserStop(session: UUID) async {
+        var fields = ["session.id": session.uuidString, "reason": "user_initiated"]
+        defer { VPNDiagnostics.record("vpn.on_demand_update", fields) }
+        do {
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            guard let manager = managers.first(where: {
+                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == AppIdentity.tunnelIdentifier
+            }) else {
+                fields["reason"] = "profile_unavailable"
+                return
+            }
+            try await manager.disableOnDemand()
+            fields["on_demand"] = String(manager.isOnDemandEnabled)
+        } catch {
+            fields["reason"] = "preference_update_failed"
+            fields["system.code"] = String((error as NSError).code)
+            logger.error("Could not disable VPN On Demand after a user stop, code=\((error as NSError).code, privacy: .public)")
+        }
+    }
+    #endif
+
     override func sleep(completionHandler: @escaping () -> Void) {
         workQueue.async {
+            self.diagnostic("tunnel.sleep", [:])
             self.awake = false
             self.lastSuccess = .distantPast
             self.trackFailover()
@@ -701,6 +780,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func wake() {
         workQueue.async {
+            self.diagnostic("tunnel.wake", [:])
+            self.reconnectReason = "wake"
             self.awake = true
             self.networkGeneration += 1
             self.lastSuccess = .distantPast

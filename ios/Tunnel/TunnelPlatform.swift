@@ -7,22 +7,32 @@ import WayveilCore
 
 final class TunnelPlatform: NSObject, MobilePlatformProtocol {
     private weak var provider: PacketTunnelProvider?
+    private let sessionID: UUID
     private let pathLock = NSLock()
     private let monitor = NWPathMonitor()
     private var interfaceIndex: UInt32 = 0
     private var networkType = "other"
     private var lastPath = ""
+    #if os(iOS)
+    private var lastObservedStatus = ""
+    #endif
     private var closed = false
     private let packetQueue = DispatchQueue(label: "com.chromvoid.vpn.packets")
     private var readingPackets = false
     private var bridge: PacketFlowBridge?
 
-    init(provider: PacketTunnelProvider) { self.provider = provider }
+    init(provider: PacketTunnelProvider, session: UUID) {
+        self.provider = provider
+        sessionID = session
+    }
 
     func startMonitoring() throws {
         let ready = DispatchSemaphore(value: 0)
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { ready.signal(); return }
+            #if os(iOS)
+            let observed = Date()
+            #endif
             let interface = path.availableInterfaces.first {
                 path.usesInterfaceType($0.type) && !$0.name.hasPrefix("utun") && $0.type != .loopback
             }
@@ -36,11 +46,28 @@ final class TunnelPlatform: NSObject, MobilePlatformProtocol {
             case .wiredEthernet: self.networkType = "wired"
             default: self.networkType = "other"
             }
-            let changed = !self.lastPath.isEmpty && self.lastPath != signature && !self.closed
+            let initial = self.lastPath.isEmpty
+            let changed = self.lastPath != signature && !self.closed
+            #if os(iOS)
+            let status = String(describing: path.status)
+            let reason = path.status == .unsatisfied ? String(describing: path.unsatisfiedReason) : nil
+            let observedStatus = status + (reason ?? "")
+            let report = !self.closed && (changed || observedStatus != self.lastObservedStatus)
+            self.lastObservedStatus = observedStatus
+            let type = self.networkType
+            #endif
             self.lastPath = signature
             self.pathLock.unlock()
             ready.signal()
-            if changed { self.provider?.networkChanged(available: available) }
+            if changed && !initial { self.provider?.networkChanged(on: self, available: available) }
+            #if os(iOS)
+            guard report else { return }
+            var fields = ["state": available ? "available" : "unavailable", "network.type": type,
+                          "path.status": status, "initial": String(initial),
+                          "session.id": self.sessionID.uuidString]
+            fields["path.reason"] = reason
+            VPNDiagnostics.record("network.path", fields, at: observed)
+            #endif
         }
         monitor.start(queue: DispatchQueue(label: "com.chromvoid.vpn.path"))
         guard ready.wait(timeout: .now() + 10) == .success else {

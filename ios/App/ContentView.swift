@@ -15,6 +15,12 @@ struct ContentView: View {
     @State private var importText = ""
     @State private var showAbout = false
     @State private var showConsent = false
+    @State private var consentControlAction: UUID?
+    #if os(iOS)
+    private let consentKey = "vpn_consent_lifecycle_diagnostics"
+    #else
+    private let consentKey = "vpn_consent"
+    #endif
     @State private var showConnection = false
     @State private var showRouting = false
     @State private var showStats = false
@@ -119,24 +125,26 @@ struct ContentView: View {
         .sheet(isPresented: $showStats) { StatsSheet(controller: controller) }
         .sheet(isPresented: $showConsent) {
             ConsentView {
-                showConsent = false; ProfileStore.preferences.set(true, forKey: "vpn_consent"); controller.connect()
+                showConsent = false
+                ProfileStore.preferences.set(true, forKey: consentKey)
+                controller.connect(controlAction: consentControlAction)
             }
         }
     }
 
     #if os(iOS)
     private func connectIfRequestedByControl() {
-        guard ProfileStore.preferences.bool(forKey: "control_connect_requested") else { return }
+        guard let value = ProfileStore.preferences.object(forKey: "control_connect_requested") else { return }
         ProfileStore.preferences.removeObject(forKey: "control_connect_requested")
-        connect()
+        connect(controlAction: (value as? String).flatMap(UUID.init(uuidString:)) ?? UUID())
     }
     #endif
 
-    private func connect() {
+    private func connect(controlAction: UUID? = nil) {
         guard !controller.phase.running else { return }
         if !controller.canConnect { showConnection = true }
-        else if ProfileStore.preferences.bool(forKey: "vpn_consent") { controller.connect() }
-        else { showConsent = true }
+        else if ProfileStore.preferences.bool(forKey: consentKey) { controller.connect(controlAction: controlAction) }
+        else { consentControlAction = controlAction; showConsent = true }
     }
 
     private func refreshExceptionCount() {
@@ -741,6 +749,22 @@ private struct RoutingOverridesView: View {
     }
 }
 
+#if os(iOS)
+private struct DiagnosticsPreference: View {
+    @State private var enabled = VPNDiagnostics.installation != nil
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Toggle(L("send_diagnostics"), isOn: Binding(get: { enabled }, set: {
+                VPNDiagnostics.setEnabled($0)
+                enabled = VPNDiagnostics.installation != nil
+            }))
+            Text(L("diagnostics_description")).font(.footnote).foregroundColor(Brand.muted)
+        }
+    }
+}
+#endif
+
 private struct ConsentView: View {
     let agree: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -749,6 +773,9 @@ private struct ConsentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(L("consent_body")).frame(maxWidth: .infinity, alignment: .leading)
+                    #if os(iOS)
+                    DiagnosticsPreference()
+                    #endif
                     Link(L("privacy_policy"), destination: URL(string: "https://link.chromvoid.com/privacy")!)
                         .frame(minHeight: 44)
                 }.padding(24)
@@ -780,11 +807,14 @@ private struct AboutView: View {
                     } else {
                         Text(String(format: L("about_body"), Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0", AppIdentity.coreVersion))
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        #if os(iOS)
+                        DiagnosticsPreference()
+                        #endif
                         Button(L("licenses")) { licenses = true }
                         Link(L("privacy_policy"), destination: URL(string: "https://link.chromvoid.com/privacy")!)
                             .frame(minHeight: 44)
                         #if os(iOS)
-                        Link(L("source_code"), destination: URL(string: "https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.11")!)
+                        Link(L("source_code"), destination: URL(string: "https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.14")!)
                         #else
                         Link(L("source_code"), destination: URL(string: "https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.0-build.8")!)
                         #endif

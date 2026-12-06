@@ -70,13 +70,24 @@ final class VPNController: ObservableObject {
             Task { @MainActor in
                 guard let self, let connection = notification.object as? NEVPNConnection,
                       connection === self.manager?.connection else { return }
+                #if os(iOS)
+                guard self.active else { return }
+                #endif
                 self.refreshStatus()
             }
         }
     }
 
     func activate() {
+        #if os(iOS)
+        // System controls can stop the tunnel and change On Demand while the app is inactive.
+        // Wait for the saved profile before interpreting queued status notifications.
+        if !active { manager = nil }
+        #endif
         active = true
+        #if os(iOS)
+        VPNDiagnostics.flush()
+        #endif
         scheduleRefreshTimer()
         Task { await refreshCatalog() }
         #if !targetEnvironment(simulator)
@@ -251,7 +262,7 @@ final class VPNController: ObservableObject {
         catch { self.error = L("save_failed") }
     }
 
-    func connect() {
+    func connect(controlAction: UUID? = nil) {
         guard canConnect, !phase.running, connectionTask == nil, disconnectTask == nil else { return }
         clearError()
         disconnectRequested = false
@@ -259,6 +270,11 @@ final class VPNController: ObservableObject {
         error = L("physical_device_required")
         return
         #else
+        #if os(iOS)
+        let source: VPNActionSource = controlAction == nil ? .app : .controlCenter
+        let action = controlAction ?? UUID()
+        if controlAction == nil { VPNDiagnostics.action("connect", source: source, id: action) }
+        #endif
         phase = .connecting
         connectionTask = Task {
             defer { connectionTask = nil }
@@ -278,7 +294,7 @@ final class VPNController: ObservableObject {
                 configuration.localizedDescription = "Wayveil"
                 configuration.isEnabled = true
                 #if os(iOS)
-                configuration.enableReconnect()
+                configuration.enableReconnect(source: source, action: action)
                 #else
                 configuration.isOnDemandEnabled = false
                 #endif
@@ -289,11 +305,23 @@ final class VPNController: ObservableObject {
                 manager = configuration
                 guard let session = configuration.connection as? NETunnelProviderSession else { throw NEVPNError(.configurationInvalid) }
                 if ![.connecting, .connected, .reasserting].contains(session.status) {
+                    #if os(iOS)
+                    try session.startTunnel(options: VPNDiagnostics.startOptions(source, action: action))
+                    #else
                     try session.startTunnel(options: nil)
+                    #endif
                 }
                 refreshStatus()
             } catch {
-                if !Task.isCancelled { phase = .error; self.error = L("start_failed") }
+                #if os(iOS)
+                VPNDiagnostics.discardStart(action)
+                #endif
+                if !Task.isCancelled {
+                    #if os(iOS)
+                    VPNDiagnostics.record("vpn.action_failed", ["action.id": action.uuidString, "action": "connect"])
+                    #endif
+                    phase = .error; self.error = L("start_failed")
+                }
             }
         }
         #endif
@@ -301,6 +329,10 @@ final class VPNController: ObservableObject {
 
     func disconnect() {
         guard disconnectTask == nil else { return }
+        #if os(iOS)
+        let action = UUID()
+        VPNDiagnostics.action("disconnect", source: .app, id: action)
+        #endif
         disconnectRequested = true
         let pendingStart = connectionTask
         pendingStart?.cancel()
@@ -313,12 +345,17 @@ final class VPNController: ObservableObject {
                 if let configuration = try await loadManager() {
                     manager = configuration
                     #if os(iOS)
-                    try await configuration.stopUserConnection()
+                    try await configuration.stopUserConnection(action: action)
                     #else
                     configuration.connection.stopVPNTunnel()
                     #endif
                 }
-            } catch { self.error = L("vpn_unavailable") }
+            } catch {
+                #if os(iOS)
+                VPNDiagnostics.record("vpn.action_failed", ["action.id": action.uuidString, "action": "disconnect"])
+                #endif
+                self.error = L("vpn_unavailable")
+            }
             disconnectTask = nil
             if manager == nil { phase = .disconnected }
             else { refreshStatus() }
@@ -333,7 +370,7 @@ final class VPNController: ObservableObject {
         case .invalid, .disconnected:
             if connectionTask != nil && connectionTask?.isCancelled == false { return }
             if manager.connection.status == .disconnected, manager.isEnabled, manager.isOnDemandEnabled {
-                phase = .reconnecting
+                showReconnect("on_demand_armed_while_disconnected")
             } else if phase != .error { phase = .disconnected }
             requestID = nil
         case .connecting:
@@ -341,13 +378,20 @@ final class VPNController: ObservableObject {
         case .disconnecting:
             phase = .stopping; requestID = nil
         case .reasserting:
-            phase = .reconnecting
+            showReconnect("system_reasserting")
             requestProviderStatus()
         case .connected:
             if !phase.running { phase = .connecting }
             requestProviderStatus()
         @unknown default: phase = .error
         }
+    }
+
+    private func showReconnect(_ reason: String) {
+        #if os(iOS)
+        if phase != .reconnecting { VPNDiagnostics.record("vpn.display_reconnecting", ["reason": reason]) }
+        #endif
+        phase = .reconnecting
     }
 
     private func requestProviderStatus() {
@@ -358,7 +402,7 @@ final class VPNController: ObservableObject {
                 guard let self, self.requestID == identifier else { return }
                 self.requestID = nil
                 guard let data, let raw = String(data: data, encoding: .utf8), let state = TunnelPhase(rawValue: raw) else {
-                    self.phase = .reconnecting; self.resetLiveMetrics(); return
+                    self.showReconnect("provider_status_unavailable"); self.resetLiveMetrics(); return
                 }
                 // The extension saves the node it starts on or moves to as the current one, at any time while it runs.
                 self.reloadAccess()
@@ -373,7 +417,7 @@ final class VPNController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.requestID == identifier else { return }
             self.requestID = nil
-            if self.phase.running { self.phase = .reconnecting; self.resetLiveMetrics() }
+            if self.phase.running { self.showReconnect("provider_status_timeout"); self.resetLiveMetrics() }
         }
     }
 

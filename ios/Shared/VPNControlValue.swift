@@ -26,19 +26,30 @@ func vpnControlValue(for status: NEVPNStatus?, onDemand: Bool = false) -> VPNCon
 
 #if os(iOS)
 extension NETunnelProviderManager {
-    func enableReconnect() {
+    func enableReconnect(source: VPNActionSource, action: UUID) {
+        if [.invalid, .disconnected].contains(connection.status), let tunnel = protocolConfiguration as? NETunnelProviderProtocol {
+            VPNDiagnostics.prepareStart(tunnel, source: source, action: action)
+            protocolConfiguration = tunnel
+        }
         onDemandRules = [NEOnDemandRuleConnect()]
         isOnDemandEnabled = true
     }
 
     // Persist the user's off switch before stopping, so network traffic cannot restart the tunnel.
-    func stopUserConnection() async throws {
-        if isOnDemandEnabled {
-            isOnDemandEnabled = false
-            try await saveToPreferences()
-            try await loadFromPreferences()
+    func stopUserConnection(action: UUID) async throws {
+        if let tunnel = protocolConfiguration as? NETunnelProviderProtocol {
+            VPNDiagnostics.cancelPreparedStart(tunnel)
         }
+        try await disableOnDemand()
+        VPNDiagnostics.record("vpn.stop_requested", ["action.id": action.uuidString, "on_demand": String(isOnDemandEnabled)])
         connection.stopVPNTunnel()
+    }
+
+    func disableOnDemand() async throws {
+        guard isOnDemandEnabled else { return }
+        isOnDemandEnabled = false
+        try await saveToPreferences()
+        try await loadFromPreferences()
     }
 }
 #endif

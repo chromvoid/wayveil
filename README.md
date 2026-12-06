@@ -1,6 +1,6 @@
 # Wayveil for iOS
 
-Source for Wayveil TestFlight 0.1.1 (11), tag `ios-v0.1.1-build.11`. The SwiftUI client imports connection profiles and invitations. Its packet tunnel uses the ChromVoid Hysteria mobile core and HEV SOCKS5 tunnel. The app and tunnel require iOS 16 or later. The Control Center extension requires iOS 18 or later.
+Source for Wayveil TestFlight 0.1.1 (14), tag `ios-v0.1.1-build.14`. The SwiftUI client imports connection profiles and invitations. Its packet tunnel uses the ChromVoid Hysteria mobile core and HEV SOCKS5 tunnel. The app and tunnel require iOS 16 or later. The Control Center extension requires iOS 18 or later.
 
 ## Source version
 
@@ -46,6 +46,6 @@ Preserve the component licenses under `third_party`, `native/hev/LICENSE` and th
 
 ## Links
 
-- [Versioned source](https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.11)
+- [Versioned source](https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.1-build.14)
 - [Privacy](https://link.chromvoid.com/privacy)
 - [Support](https://link.chromvoid.com/support)

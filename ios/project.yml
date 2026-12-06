@@ -9,7 +9,7 @@ settings:
     TARGETED_DEVICE_FAMILY: '1,2'
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: '0.1.1'
-    CURRENT_PROJECT_VERSION: '11'
+    CURRENT_PROJECT_VERSION: '14'
     GENERATE_INFOPLIST_FILE: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
@@ -41,11 +41,9 @@ targets:
     deploymentTarget: '18.0'
     sources:
       - Controls
-      - path: Shared/ConnectionProfile.swift
-      - path: Shared/ProfileStore.swift
-      - path: Shared/RoutingRules.swift
-      - path: Shared/TunnelMetrics.swift
-      - path: Shared/VPNControlValue.swift
+      - path: Shared
+        excludes:
+          - AccessManager.swift
       - path: App/Resources
         includes:
           - en.lproj/Localizable.strings

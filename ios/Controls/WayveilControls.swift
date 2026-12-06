@@ -55,9 +55,13 @@ struct SetVPNStateIntent: SetValueIntent {
 
     func perform() async throws -> some IntentResult & OpensIntent {
         defer { ControlCenter.shared.reloadControls(ofKind: WayveilVPNControl.kind) }
+        let action = UUID()
+        VPNDiagnostics.action(value ? "connect" : "disconnect", source: .controlCenter, id: action)
+        let open = OpenWayveilToConnectIntent()
+        open.actionID = action.uuidString
         // iOS 18.0 and 18.1 require the typed opens-intent result.
         var result: IntentResultContainer<Never, OpenWayveilToConnectIntent, Never, Never> =
-            .result(opensIntent: OpenWayveilToConnectIntent())
+            .result(opensIntent: open)
         if !value { result.opensIntent = nil }
         do {
             guard let manager = try await loadControlManager() else {
@@ -68,7 +72,7 @@ struct SetVPNStateIntent: SetValueIntent {
                     return result
                 }
                 if !manager.isEnabled || !manager.isOnDemandEnabled {
-                    manager.enableReconnect()
+                    manager.enableReconnect(source: .controlCenter, action: action)
                     manager.isEnabled = true
                     try await manager.saveToPreferences()
                     try await manager.loadFromPreferences()
@@ -77,12 +81,14 @@ struct SetVPNStateIntent: SetValueIntent {
                     throw NEVPNError(.configurationInvalid)
                 }
                 if ![.connecting, .connected, .reasserting].contains(session.status) {
-                    try session.startTunnel(options: nil)
+                    try session.startTunnel(options: VPNDiagnostics.startOptions(.controlCenter, action: action))
                 }
             } else {
-                try await manager.stopUserConnection()
+                try await manager.stopUserConnection(action: action)
             }
         } catch {
+            if value { VPNDiagnostics.discardStart(action) }
+            VPNDiagnostics.record("vpn.action_failed", ["action.id": action.uuidString, "action": value ? "connect" : "disconnect"])
             return result
         }
         result.opensIntent = nil
