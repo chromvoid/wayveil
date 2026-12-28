@@ -1,0 +1,28 @@
+--- a/hev-task-io-reactor-kqueue.h
++++ b/hev-task-io-reactor-kqueue.h
+@@ -24,2 +24,2 @@
+-typedef struct kevent HevTaskIOReactorSetupEvent;
+-typedef struct kevent HevTaskIOReactorWaitEvent;
++typedef struct kevent64_s HevTaskIOReactorSetupEvent;
++typedef struct kevent64_s HevTaskIOReactorWaitEvent;
+@@ -49 +49 @@
+-    if (timeout >= 0) {
++    if (timeout > 0) {
+@@ -55 +55,2 @@
+-    return kevent (self->fd, NULL, 0, events, count, tsp);
++    return kevent64 (self->fd, NULL, 0, events, count,
++                     timeout == 0 ? KEVENT_FLAG_IMMEDIATE : 0, tsp);
+@@ -74 +75 @@
+-    EV_SET (event, fd, events, action | EV_CLEAR, 0, 0, data);
++    EV_SET64 (event, fd, events, action | EV_CLEAR, 0, 0, (uintptr_t)data, 0, 0);
+@@ -142 +143 @@
+-    return event->udata;
++    return (void *)(uintptr_t)event->udata;
+--- a/hev-task-io-reactor-kqueue.c
++++ b/hev-task-io-reactor-kqueue.c
+@@ -67 +67 @@
+-            res = kevent (self->fd, &events[i], count - i, NULL, 0, NULL);
++            res = kevent64 (self->fd, &events[i], count - i, NULL, 0, 0, NULL);
+@@ -70 +70 @@
+-        res &= kevent (self->fd, &events[i], 1, NULL, 0, NULL);
++        res &= kevent64 (self->fd, &events[i], 1, NULL, 0, 0, NULL);

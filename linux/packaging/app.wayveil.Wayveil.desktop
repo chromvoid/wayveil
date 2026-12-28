@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wayveil
+Comment=Connect securely with Wayveil VPN
+Comment[ru]=Безопасное подключение через Wayveil VPN
+Exec=wayveil-app
+Icon=app.wayveil.Wayveil
+Terminal=false
+Categories=Network;
+StartupWMClass=app-wayveil-desktop-MainKt

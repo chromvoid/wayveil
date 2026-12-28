@@ -1,13 +1,17 @@
 package app.wayveil
 
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.WriterException
+import com.google.zxing.common.BitMatrix
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.cert.CertificateFactory
 import java.util.Base64
 import kotlinx.serialization.json.*
-
-enum class RoutingMode { ALL, RUSSIAN_DIRECT }
 
 class ConnectionProfile(
     val name: String,
@@ -28,6 +32,9 @@ class ConnectionProfile(
         put("server_name", serverName)
         put("certificate", certificate)
     }.toString()
+
+    fun exportLink(): String = "wayveil://profile?data=" +
+        Base64.getUrlEncoder().withoutPadding().encodeToString(toJson().toByteArray(UTF_8))
 
     companion object {
         const val MAX_LENGTH = 65_536
@@ -110,6 +117,20 @@ class ConnectionProfile(
             require(CertificateFactory.getInstance("X.509").generateCertificates(certificate.byteInputStream()).isNotEmpty())
         }
     }
+}
+
+internal fun profileQrCode(link: String): BitMatrix? {
+    for (correction in listOf(ErrorCorrectionLevel.M, ErrorCorrectionLevel.L)) {
+        try {
+            return QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, 0, 0, mapOf(
+                EncodeHintType.ERROR_CORRECTION to correction,
+                EncodeHintType.MARGIN to 4,
+            ))
+        } catch (_: WriterException) {
+            // Retry at the lower correction level when the payload exceeds QR capacity.
+        }
+    }
+    return null
 }
 
 class ProfileError(message: String) : IllegalArgumentException(message)

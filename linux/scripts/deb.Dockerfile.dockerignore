@@ -1,0 +1,6 @@
+.git
+**/.git
+**/.gradle
+**/.kotlin
+**/build
+.local/deb

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <Product Id="$(var.ProductCode)" Name="Wayveil" Language="1033" Version="$(var.Version)"
+           Manufacturer="Wayveil" UpgradeCode="dfaf3be0-fa55-4ed9-a980-010baa8c9d32">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of Wayveil is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="WayveilIcon.exe" SourceFile="$(var.Packaging)\Wayveil.ico" />
+    <Property Id="ARPPRODUCTICON" Value="WayveilIcon.exe" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Wayveil">
+          <Component Id="ProjectLicense" Guid="*">
+            <File Id="ProjectLicenseFile" Source="$(var.Source)\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+          </Component>
+          <Directory Id="ServiceDirectory" Name="service">
+            <Component Id="WayveilService" Guid="*">
+              <File Id="ServiceExecutable" Source="$(var.ServiceSource)\wayveil.exe" KeyPath="yes" />
+              <ServiceInstall Id="InstallWayveilService" Name="Wayveil" DisplayName="Wayveil"
+                              Description="Wayveil VPN service" Type="ownProcess" Start="auto"
+                              Account="LocalSystem" ErrorControl="normal" Arguments="daemon" Vital="yes">
+                <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                                    ThirdFailureActionType="none" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+              </ServiceInstall>
+              <ServiceControl Id="ControlWayveilService" Name="Wayveil" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+            </Component>
+            <Directory Id="HevDirectory" Name="hev">
+              <Component Id="HevLibrary" Guid="*">
+                <File Source="$(var.ServiceSource)\hev\hev-socks5-tunnel.dll" KeyPath="yes" />
+              </Component>
+              <Component Id="WintunLibrary" Guid="*">
+                <File Source="$(var.ServiceSource)\hev\wintun.dll" KeyPath="yes" />
+              </Component>
+              <Component Id="WintunLicense" Guid="*">
+                <File Source="$(var.ServiceSource)\hev\LICENSE.txt" KeyPath="yes" />
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Wayveil" Title="Wayveil" Level="1">
+      <ComponentGroupRef Id="DesktopFiles" />
+      <ComponentRef Id="ProjectLicense" />
+      <ComponentRef Id="WayveilService" />
+      <ComponentRef Id="HevLibrary" />
+      <ComponentRef Id="WintunLibrary" />
+      <ComponentRef Id="WintunLicense" />
+    </Feature>
+
+    <!-- The service owns private state as SYSTEM. Run deletion with that identity too. -->
+    <SetProperty Id="RemoveWayveilData" Before="RemoveWayveilData" Sequence="execute"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = 'Stop'; $path = '[CommonAppDataFolder]Wayveil'; if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }&quot;">
+      REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE
+    </SetProperty>
+    <CustomAction Id="RemoveWayveilData" BinaryKey="WixCA" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveWayveilData" After="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

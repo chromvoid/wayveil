@@ -1,0 +1,14 @@
+Package: wayveil
+Version: @VERSION@
+Architecture: amd64
+Section: net
+Priority: optional
+Maintainer: ChromVoid <legal@chromvoid.com>
+Installed-Size: @INSTALLED_SIZE@
+Depends: libc6 (>= 2.35), systemd, libx11-6, libxext6, libxrender1, libxtst6, libxi6, libgl1, libfontconfig1, libstdc++6
+Recommends: systemd-resolved
+Homepage: https://github.com/chromvoid/wayveil
+Description: VPN client and system service
+ Wayveil connects to the Wayveil network through a root system service.
+ It includes a command-line client and a desktop window with its own
+ Java runtime.

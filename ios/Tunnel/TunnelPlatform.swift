@@ -1,4 +1,8 @@
 import Darwin
+import CryptoKit
+#if os(iOS)
+import CoreTelephony
+#endif
 import Foundation
 import Network
 import NetworkExtension
@@ -7,37 +11,120 @@ import WayveilCore
 
 final class TunnelPlatform: NSObject, MobilePlatformProtocol {
     private weak var provider: PacketTunnelProvider?
+    private let sessionID: UUID
     private let pathLock = NSLock()
     private let monitor = NWPathMonitor()
     private var interfaceIndex: UInt32 = 0
+    private var networkType = "other"
+    private var routeKey = "other"
     private var lastPath = ""
+    #if os(iOS)
+    private var lastObservedStatus = ""
+    #endif
     private var closed = false
+    private let packetQueue = DispatchQueue(label: "com.chromvoid.vpn.packets")
+    private var readingPackets = false
     private var bridge: PacketFlowBridge?
 
-    init(provider: PacketTunnelProvider) { self.provider = provider }
+    init(provider: PacketTunnelProvider, session: UUID) {
+        self.provider = provider
+        sessionID = session
+    }
 
     func startMonitoring() throws {
         let ready = DispatchSemaphore(value: 0)
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { ready.signal(); return }
+            #if os(iOS)
+            let observed = Date()
+            #endif
             let interface = path.availableInterfaces.first {
                 path.usesInterfaceType($0.type) && !$0.name.hasPrefix("utun") && $0.type != .loopback
             }
             let available = path.status == .satisfied && interface != nil
-            let signature = "\(available)/\(interface?.index ?? 0)/\(path.isExpensive)/\(path.isConstrained)"
+            let key = Self.routeKey(path, interface)
+            let signature = "\(available)/\(interface?.index ?? 0)/\(path.isExpensive)/\(path.isConstrained)/\(key)"
             self.pathLock.lock()
             self.interfaceIndex = available ? UInt32(interface!.index) : 0
-            let changed = !self.lastPath.isEmpty && self.lastPath != signature && !self.closed
+            self.routeKey = key
+            switch interface?.type {
+            case .wifi: self.networkType = "wifi"
+            case .cellular: self.networkType = "cellular"
+            case .wiredEthernet: self.networkType = "wired"
+            default: self.networkType = "other"
+            }
+            let initial = self.lastPath.isEmpty
+            let changed = self.lastPath != signature && !self.closed
+            #if os(iOS)
+            let status = String(describing: path.status)
+            let reason = path.status == .unsatisfied ? String(describing: path.unsatisfiedReason) : nil
+            let observedStatus = status + (reason ?? "")
+            let report = !self.closed && (changed || observedStatus != self.lastObservedStatus)
+            self.lastObservedStatus = observedStatus
+            let type = self.networkType
+            #endif
             self.lastPath = signature
             self.pathLock.unlock()
             ready.signal()
-            if changed { self.provider?.networkChanged(available: available) }
+            if changed && !initial { self.provider?.networkChanged(on: self, available: available) }
+            #if os(iOS)
+            guard report else { return }
+            var fields = ["state": available ? "available" : "unavailable", "network.type": type,
+                          "path.status": status, "initial": String(initial),
+                          "session.id": self.sessionID.uuidString]
+            fields["path.reason"] = reason
+            VPNDiagnostics.record("network.path", fields, at: observed)
+            #endif
         }
         monitor.start(queue: DispatchQueue(label: "com.chromvoid.vpn.path"))
         guard ready.wait(timeout: .now() + 10) == .success else {
             throw failure("The network path is unavailable.")
         }
     }
+
+    // Distinguish data lines and LANs without requesting location or persisting addresses.
+    private static func routeKey(_ path: Network.NWPath, _ interface: NWInterface?) -> String {
+        guard let interface else { return "other" }
+        var components = [interface.name]
+        if interface.type == .cellular {
+            #if os(iOS)
+            if let line = CTTelephonyNetworkInfo().dataServiceIdentifier { components.append(line) }
+            #endif
+        } else {
+            components += path.gateways.map { String(describing: $0) }.sorted()
+            var head: UnsafeMutablePointer<ifaddrs>?
+            if getifaddrs(&head) == 0, let head {
+                defer { freeifaddrs(head) }
+                for item in sequence(first: head, next: { $0.pointee.ifa_next }) {
+                    guard String(cString: item.pointee.ifa_name) == interface.name,
+                          let address = item.pointee.ifa_addr, address.pointee.sa_family == AF_INET else { continue }
+                    let ip = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+                    components.append(String(ip))
+                }
+            }
+        }
+        return Data(SHA256.hash(data: Data(components.joined(separator: "/").utf8))).base64EncodedString()
+    }
+
+    func networkKey() -> String {
+        pathLock.lock(); defer { pathLock.unlock() }
+        return routeKey
+    }
+
+    var networkSignature: String {
+        pathLock.lock(); defer { pathLock.unlock() }
+        return lastPath
+    }
+
+    /// The physical network the path monitor last reported is up.
+    var networkAvailable: Bool {
+        pathLock.lock(); defer { pathLock.unlock() }
+        return !closed && interfaceIndex > 0
+    }
+
+    var forwardingGeneration: UUID? { bridge?.generation }
+
+    func physicalDNSServers() -> String { "" }
 
     func protectSocket(_ fd: Int64) throws {
         pathLock.lock()
@@ -89,14 +176,36 @@ final class TunnelPlatform: NSObject, MobilePlatformProtocol {
 
     func startForwarding(configuration: String) throws {
         guard let provider else { throw failure("The VPN provider is unavailable.") }
-        let bridge = try PacketFlowBridge(provider: provider)
-        self.bridge = bridge
-        bridge.start(configuration: configuration)
+        let bridge = try PacketFlowBridge(provider: provider, queue: packetQueue)
+        packetQueue.sync {
+            self.bridge = bridge
+            bridge.start(configuration: configuration)
+            readPacketsIfNeeded()
+        }
     }
 
     func stopForwarding() {
-        bridge?.stop()
-        bridge = nil
+        let previous = packetQueue.sync {
+            let previous = bridge
+            bridge = nil
+            return previous
+        }
+        previous?.stop()
+    }
+
+    // packetFlow allows one outstanding read. Its completion must follow the tunnel
+    // across core replacements and deliver packets to the currently active bridge.
+    private func readPacketsIfNeeded() {
+        guard !readingPackets, bridge != nil, let provider else { return }
+        readingPackets = true
+        provider.packetFlow.readPackets { [weak self] packets, protocols in
+            guard let self else { return }
+            self.packetQueue.async {
+                self.readingPackets = false
+                self.bridge?.sendPackets(packets, protocols: protocols)
+                self.readPacketsIfNeeded()
+            }
+        }
     }
 
     func traffic() -> (txPackets: UInt, txBytes: UInt, rxPackets: UInt, rxBytes: UInt) {
@@ -118,8 +227,9 @@ final class TunnelPlatform: NSObject, MobilePlatformProtocol {
 }
 
 private final class PacketFlowBridge {
+    let generation = UUID()
     private weak var provider: PacketTunnelProvider?
-    private let queue = DispatchQueue(label: "com.chromvoid.vpn.packets")
+    private let queue: DispatchQueue
     private let worker = DispatchQueue(label: "com.chromvoid.vpn.hev")
     private let completion = DispatchGroup()
     private let sourceCancellation = DispatchGroup()
@@ -130,12 +240,19 @@ private final class PacketFlowBridge {
     private var active = false
     private var buffer = [UInt8](repeating: 0, count: 65_539)
 
-    init(provider: PacketTunnelProvider) throws {
+    init(provider: PacketTunnelProvider, queue: DispatchQueue) throws {
         self.provider = provider
+        self.queue = queue
         guard socketpair(AF_UNIX, SOCK_DGRAM, 0, &pair) == 0 else {
             throw NSError(domain: "Wayveil", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not create the VPN packet bridge."])
         }
-        for fd in pair { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+        // Make room for bursts from packetFlow and lwIP on both ends of the bridge.
+        var bufferSize: Int32 = 128 * 1024
+        for fd in pair {
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+            _ = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
+            _ = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
+        }
         guard fcntl(pair[0], F_SETFL, O_NONBLOCK) == 0 else {
             Darwin.close(pair[0]); Darwin.close(pair[1])
             throw NSError(domain: "Wayveil", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not configure the VPN packet bridge."])
@@ -150,7 +267,6 @@ private final class PacketFlowBridge {
         source.setCancelHandler { [sourceCancellation] in sourceCancellation.leave() }
         readSource = source
         source.resume()
-        readPackets()
         hev_socks5_tunnel_reset()
         let descriptor = pair[1]
         completion.enter()
@@ -160,7 +276,7 @@ private final class PacketFlowBridge {
             }
             workerLock.lock(); workerFinished = true; workerLock.unlock()
             completion.leave()
-            provider?.forwardingStopped(result: result)
+            provider?.forwardingStopped(result: result, generation: generation)
         }
     }
 
@@ -178,20 +294,13 @@ private final class PacketFlowBridge {
         }
     }
 
-    private func readPackets() {
-        provider?.packetFlow.readPackets { [weak self] packets, protocols in
-            guard let self else { return }
-            self.queue.async {
-                guard self.active else { return }
-                for (packet, family) in zip(packets, protocols) {
-                    var header = family.uint32Value.bigEndian
-                    var framed = Data(bytes: &header, count: 4)
-                    framed.append(packet)
-                    framed.withUnsafeBytes { bytes in
-                        _ = send(self.pair[0], bytes.baseAddress, bytes.count, MSG_DONTWAIT)
-                    }
-                }
-                self.readPackets()
+    func sendPackets(_ packets: [Data], protocols: [NSNumber]) {
+        for (packet, family) in zip(packets, protocols) {
+            var header = family.uint32Value.bigEndian
+            var framed = Data(bytes: &header, count: 4)
+            framed.append(packet)
+            framed.withUnsafeBytes { bytes in
+                _ = send(pair[0], bytes.baseAddress, bytes.count, MSG_DONTWAIT)
             }
         }
     }

@@ -34,7 +34,7 @@ class RoutingRulesStore internal constructor(
 
     @Synchronized fun overrides(): RoutingOverrides = personal
 
-    @Synchronized fun rules(mode: RoutingMode): JsonObject = RoutingRules.merge(mode, current, personal)
+    @Synchronized fun rules(): JsonObject = RoutingRules.merge(current, personal)
 
     @Synchronized fun accept(text: String): Boolean {
         val candidate = RoutingRules.parseDocument(text)

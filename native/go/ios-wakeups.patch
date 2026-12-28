@@ -1,0 +1,41 @@
+--- a/proc.go
++++ b/proc.go
+@@ -6554 +6554,3 @@
+-		if delay > 10*1000 { // up to 10ms
++		// PacketTunnel has a wakeup budget. Use the existing 10 ms ceiling
++		// for the monitor even after a syscall wakes it from deep sleep.
++		if GOOS == "ios" || delay > 10*1000 {
+@@ -7745 +7747,4 @@
+-								if !osHasLowResTimer {
++								if GOOS == "ios" {
++									// Give the owner one bounded pause without arming a timer.
++									procyield(active_spin_cnt)
++								} else if !osHasLowResTimer {
+--- a/defs_darwin_arm64.go
++++ b/defs_darwin_arm64.go
+@@ -218 +218,2 @@
+-	udata  *byte
++	udata  *byte // kevent64_s.udata
++	ext    [2]uint64
+--- a/sys_darwin.go
++++ b/sys_darwin.go
+@@ -617 +617 @@
+-//go:cgo_import_dynamic libc_kevent kevent "/usr/lib/libSystem.B.dylib"
++//go:cgo_import_dynamic libc_kevent64 kevent64 "/usr/lib/libSystem.B.dylib"
+--- a/sys_darwin_arm64.s
++++ b/sys_darwin_arm64.s
+@@ -298 +298,10 @@
+-	MOVD	40(R0), R5	// arg 6 ts
++	MOVD	40(R0), R6	// arg 7 ts
++	MOVD	$0, R5		// arg 6 flags
++	CBZ	R6, call
++	LDP	(R6), (R7, R8)
++	ORR	R7, R8, R7
++	CBNZ	R7, call
++	// A zero timespec arms a timer on Darwin, even for a nonblocking poll.
++	MOVD	$1, R5		// KEVENT_FLAG_IMMEDIATE
++	MOVD	$0, R6
++call:
+@@ -300 +309 @@
+-	BL	libc_kevent(SB)
++	BL	libc_kevent64(SB)

@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload
+fi
+if [ "$1" = remove ]; then
+    deb-systemd-helper mask wayveil.service >/dev/null
+fi
+if [ "$1" = purge ]; then
+    deb-systemd-helper purge wayveil.service >/dev/null
+    deb-systemd-helper unmask wayveil.service >/dev/null
+    rm -rf /var/lib/wayveil
+    if getent group wayveil >/dev/null; then
+        groupdel wayveil
+    fi
+fi

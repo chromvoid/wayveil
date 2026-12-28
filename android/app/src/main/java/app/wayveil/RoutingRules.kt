@@ -114,14 +114,12 @@ object RoutingRules {
         }
     }
 
-    fun merge(mode: RoutingMode, base: RoutingDocument, overrides: RoutingOverrides): JsonObject {
+    fun merge(base: RoutingDocument, overrides: RoutingOverrides): JsonObject {
         val suffixes = overrides.direct.toMutableSet()
         val domains = mutableSetOf<String>()
-        if (mode == RoutingMode.RUSSIAN_DIRECT) {
-            base.categories.forEach { category ->
-                suffixes.addAll(category.domainSuffix)
-                domains.addAll(category.domain)
-            }
+        base.categories.forEach { category ->
+            suffixes.addAll(category.domainSuffix)
+            domains.addAll(category.domain)
         }
         return buildJsonObject {
             put("proxy_suffix", JsonArray(overrides.proxy.distinct().map(::JsonPrimitive)))

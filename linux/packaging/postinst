@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    if ! getent group wayveil >/dev/null; then
+        groupadd --system wayveil
+    fi
+    deb-systemd-helper unmask wayveil.service >/dev/null || true
+    if deb-systemd-helper --quiet was-enabled wayveil.service; then
+        deb-systemd-helper enable wayveil.service >/dev/null
+    else
+        deb-systemd-helper update-state wayveil.service >/dev/null
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl --system daemon-reload
+        if [ -n "${2:-}" ]; then
+            deb-systemd-invoke restart wayveil.service
+        else
+            deb-systemd-invoke start wayveil.service
+        fi
+    fi
+fi

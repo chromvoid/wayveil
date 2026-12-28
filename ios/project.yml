@@ -2,6 +2,7 @@ name: Wayveil
 options:
   deploymentTarget:
     iOS: '16.0'
+    macOS: '13.0'
   createIntermediateGroups: true
 settings:
   base:
@@ -11,6 +12,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: '0.1.0'
     CURRENT_PROJECT_VERSION: '8'
+    MARKETING_VERSION[sdk=iphone*]: '0.1.3'
+    CURRENT_PROJECT_VERSION[sdk=iphone*]: '20'
     GENERATE_INFOPLIST_FILE: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
@@ -20,6 +23,7 @@ targets:
     sources:
       - App
       - Shared
+      - path: Controls/OpenWayveilToConnectIntent.swift
       - path: ../routing/default-rules.json
         buildPhase: resources
     settings:
@@ -31,8 +35,29 @@ targets:
     dependencies:
       - target: PacketTunnel
         embed: true
+      - target: WayveilControls
+        embed: true
       - sdk: MetalKit.framework
       - sdk: CoreMotion.framework
+  WayveilControls:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: '18.0'
+    sources:
+      - Controls
+      - path: Shared
+        excludes:
+          - AccessManager.swift
+      - path: App/Resources
+        includes:
+          - en.lproj/Localizable.strings
+          - ru.lproj/Localizable.strings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chromvoid.vpn.Controls
+        INFOPLIST_FILE: Configuration/Controls-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Configuration/Controls.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
   PacketTunnel:
     type: app-extension
     platform: iOS
@@ -63,6 +88,8 @@ targets:
       - Tests
       - Shared
       - path: App/PortalMotion.swift
+      - path: App/AppUpdateCheck.swift
+      - path: App/AccessPresentation.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chromvoid.vpn.ProfileTests
@@ -76,6 +103,76 @@ targets:
         embed: false
       - sdk: UIKit.framework
       - sdk: Network.framework
+  WayveilMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes:
+          - QRScanner.swift
+          - Resources/LaunchScreen.storyboard
+      - Shared
+      - path: ../routing/default-rules.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chromvoid.vpn
+        PRODUCT_NAME: Wayveil
+        INFOPLIST_FILE: Configuration/Mac-App-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Configuration/MacApp.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ARCHS: [arm64, x86_64]
+        ONLY_ACTIVE_ARCH: NO
+    dependencies:
+      - target: PacketTunnelMac
+        embed: true
+      - sdk: MetalKit.framework
+  PacketTunnelMac:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Tunnel
+      - Shared
+      - path: App/Resources/PrivacyInfo.xcprivacy
+      - path: ../routing/default-rules.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chromvoid.vpn.Tunnel
+        INFOPLIST_FILE: Configuration/Mac-Tunnel-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Configuration/MacTunnel.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        ARCHS: [arm64, x86_64]
+        ONLY_ACTIVE_ARCH: NO
+        OTHER_LDFLAGS: ['$(inherited)', '-ObjC', '-lresolv']
+    dependencies:
+      - framework: Frameworks/WayveilCore.xcframework
+        embed: false
+      - framework: Frameworks/HevSocks5Tunnel.xcframework
+        embed: false
+      - sdk: Network.framework
+  WayveilMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+      - Shared
+      - path: App/PortalMotion.swift
+      - path: App/AppUpdateCheck.swift
+      - path: App/AccessPresentation.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chromvoid.vpn.ProfileTests
+        GENERATE_INFOPLIST_FILE: YES
+        ARCHS: [arm64, x86_64]
+        ONLY_ACTIVE_ARCH: NO
+        OTHER_LDFLAGS: ['$(inherited)', '-ObjC', '-lresolv']
+    dependencies:
+      - framework: Frameworks/WayveilCore.xcframework
+        embed: false
+      - framework: Frameworks/HevSocks5Tunnel.xcframework
+        embed: false
+      - sdk: Network.framework
 schemes:
   Wayveil:
     build:
@@ -84,3 +181,10 @@ schemes:
         WayveilTests: [test]
     test:
       targets: [WayveilTests]
+  WayveilMac:
+    build:
+      targets:
+        WayveilMac: all
+        WayveilMacTests: [test]
+    test:
+      targets: [WayveilMacTests]

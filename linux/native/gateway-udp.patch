@@ -1,0 +1,240 @@
+--- a/mobile/engine.go
++++ b/mobile/engine.go
+@@ -172 +172,2 @@
+-	server := &socks5.Server{HyClient: &routedClient{engine: e}}
++	_, gateway := platform.(gatewayUDPPlatform)
++	server := &socks5.Server{HyClient: &routedClient{engine: e}, ReuseUDPHeader: gateway}
+@@ -377,0 +379 @@
++	_, gateway := e.platform.(gatewayUDPPlatform)
+@@ -385 +387 @@
+-			MaxIdleTimeout: 30 * time.Second, KeepAlivePeriod: 10 * time.Second, DisableGSO: true,
++			MaxIdleTimeout: 30 * time.Second, KeepAlivePeriod: 10 * time.Second, DisableGSO: !gateway || p.ObfsPassword != "",
+@@ -875,0 +878,5 @@
++// Only the Linux gateway policy opts into direct UDP batch I/O.
++type gatewayUDPPlatform interface {
++	GatewayUDP(*net.UDPConn, net.PacketConn, *atomic.Int64, *atomic.Int64) net.PacketConn
++}
++
+@@ -913,0 +921,5 @@
++	if gateway, ok := e.platform.(gatewayUDPPlatform); ok {
++		if udp, ok := conn.(*net.UDPConn); ok {
++			return gateway.GatewayUDP(udp, tracked, &e.tx, &e.rx), nil
++		}
++	}
+--- a/mobile/router.go
++++ b/mobile/router.go
+@@ -25,0 +26,11 @@
++	}
++	if gateway, ok := e.platform.(interface {
++		GatewayFakeIP(netip.Addr) (netip.Addr, bool)
++	}); ok {
++		if ip, err := netip.ParseAddr(host); err == nil && fakeIPv4.Contains(ip.Unmap()) {
++			target, valid := gateway.GatewayFakeIP(ip.Unmap())
++			if !valid || port == 53 {
++				return nil, errors.New("The gateway DNS mapping is unavailable.")
++			}
++			return e.proxyTCP(netip.AddrPortFrom(target, uint16(port)).String())
++		}
+@@ -156,0 +168 @@
++	lastProxy    string // One validated, non-FakeIP literal. Protected by sendMu.
+@@ -176,0 +189,3 @@
++	}
++	if addr != "" && addr == u.lastProxy && !u.engine.rules().hasDirect() {
++		return u.sendProxy(data, addr)
+@@ -218,0 +234,11 @@
++	// Only remember a literal after DNS, FakeIP, direct routes and sniffing
++	// have all declined it. Rules are immutable for this engine's lifetime.
++	if _, ok := u.engine.platform.(gatewayUDPPlatform); ok && address == addr {
++		if ip, err := netip.ParseAddr(host); err == nil && !fakeIPv4.Contains(ip.Unmap()) && !fakeIPv6.Contains(ip.Unmap()) {
++			u.lastProxy = addr
++		}
++	}
++	return u.sendProxy(data, address)
++}
++
++func (u *routedUDP) sendProxy(data []byte, address string) error {
+@@ -226,0 +253,19 @@
++}
++
++// OpenGatewayUDP binds one pre-authorized flow to the current VPN transport.
++// There is no direct socket, DNS resolution or SOCKS association here.
++func (e *Engine) OpenGatewayUDP() (client.HyUDPConn, error) {
++	e.mu.RLock()
++	transport := e.hy
++	e.mu.RUnlock()
++	if transport == nil {
++		return nil, net.ErrClosed
++	}
++	hy, err := transport.UDP()
++	if err != nil {
++		return nil, errors.New("Could not open the VPN UDP session.")
++	}
++	if _, ok := e.platform.(gatewayUDPPlatform); ok {
++		hy = client.GatewayUDP(hy)
++	}
++	return &proxyUDP{HyUDPConn: hy, engine: e}, nil
+@@ -241,11 +286,4 @@
+-	u.engine.mu.RLock()
+-	client := u.engine.hy
+-	u.engine.mu.RUnlock()
+-	if client == nil {
+-		return nil, net.ErrClosed
+-	}
+-	hy, err := client.UDP()
+-	if err != nil {
+-		return nil, errors.New("Could not open the VPN UDP session.")
+-	}
+-	hy = &proxyUDP{HyUDPConn: hy, engine: u.engine}
++	hy, err := u.engine.OpenGatewayUDP()
++	if err != nil {
++		return nil, err
++	}
+--- a/internal/socks5/server.go
++++ b/internal/socks5/server.go
+@@ -3,0 +4 @@
++	"bytes"
+@@ -18,4 +19,5 @@
+-	HyClient    client.Client
+-	AuthFunc    func(username, password string) bool // nil = no authentication
+-	DisableUDP  bool
+-	EventLogger EventLogger
++	HyClient       client.Client
++	AuthFunc       func(username, password string) bool // nil = no authentication
++	DisableUDP     bool
++	ReuseUDPHeader bool
++	EventLogger    EventLogger
+@@ -234,0 +237,2 @@
++	var previous []byte
++	var destination string
+@@ -237,3 +241,20 @@
+-		buf, cAddr, err := reader.read(udpConn)
+-		if err != nil {
+-			return err
++		var buf []byte
++		var cAddr *net.UDPAddr
++		if s.ReuseUDPHeader {
++			n, peer, err := udpConn.ReadFromUDPAddrPort(reader[:])
++			if err != nil {
++				return err
++			}
++			if previous != nil && n > len(previous) && bytes.HasPrefix(reader[:n], previous) &&
++				peer == clientAddr.AddrPort() {
++				_ = hyUDP.Send(reader[len(previous):n], destination)
++				continue
++			}
++			// Only the slow path needs an allocated UDPAddr.
++			buf, cAddr = reader[:n], net.UDPAddrFromAddrPort(peer)
++		} else {
++			var err error
++			buf, cAddr, err = reader.read(udpConn)
++			if err != nil {
++				return err
++			}
+@@ -254,0 +276,2 @@
++				var source string
++				var header []byte
+@@ -261,0 +285,5 @@
++					// The single writer owns this buffer until WriteToUDP returns.
++					if header != nil && source == from && len(header)+len(bs) <= cap(header) {
++						_, _ = udpConn.WriteToUDP(append(header, bs...), clientAddr)
++						continue
++					}
+@@ -273 +301,5 @@
+-					_, _ = udpConn.WriteToUDP(d.Bytes(), clientAddr)
++					packet := d.Bytes()
++					if s.ReuseUDPHeader && cap(packet) <= 2048 {
++						source, header = from, packet[:len(packet)-len(bs)]
++					}
++					_, _ = udpConn.WriteToUDP(packet, clientAddr)
+@@ -281 +313,5 @@
+-		_ = hyUDP.Send(d.Data, d.Address())
++		destination = d.Address()
++		if s.ReuseUDPHeader {
++			previous = append(previous[:0], buf[:len(buf)-len(d.Data)]...)
++		}
++		_ = hyUDP.Send(d.Data, destination)
+--- /dev/null
++++ b/core/client/gateway_udp.go
+@@ -0,0 +1,82 @@
++package client
++
++import (
++	"errors"
++
++	"github.com/apernet/hysteria/core/v2/internal/protocol"
++	"github.com/apernet/quic-go"
++)
++
++// GatewayUDP keeps the original session, receive queue and Close handling.
++// The policy router serializes Send calls on each association.
++func GatewayUDP(conn HyUDPConn) HyUDPConn {
++	u, ok := conn.(*udpConn)
++	if !ok {
++		return conn // Preserve alternative transports such as Xray.
++	}
++	return &gatewayUDP{udpConn: u}
++}
++
++type gatewayUDP struct {
++	*udpConn
++	msg      protocol.UDPMessage
++	packetID uint16
++	limit    int
++	probes   uint8
++}
++
++func (u *gatewayUDP) Send(data []byte, addr string) error {
++	m := &u.msg
++	*m = protocol.UDPMessage{SessionID: u.ID, Addr: addr, FragCount: 1}
++	header := m.HeaderSize()
++	total := header + len(data)
++	limit := len(u.SendBuf)
++	if total > limit {
++		// Never pass an oversized message to Serialize. It would be silently dropped.
++		limit = protocol.MaxDatagramFrameSize
++	}
++	if u.limit > 0 && total > u.limit {
++		// Occasionally retry an unfragmented datagram after path MTU discovery.
++		u.probes++
++		if u.probes != 0 || total > len(u.SendBuf) {
++			limit = u.limit
++		}
++	}
++	for {
++		payload := limit - header
++		if payload <= 0 || len(data) == 0 || len(data) > 255*payload {
++			return errors.New("invalid gateway UDP fragment size or count")
++		}
++		m.FragCount = uint8((len(data) + payload - 1) / payload)
++		if m.FragCount > 1 {
++			u.packetID++
++			if u.packetID == 0 {
++				u.packetID++
++			}
++			m.PacketID = u.packetID
++		}
++		for off := 0; off < len(data); {
++			end := min(off+payload, len(data))
++			m.Data = data[off:end]
++			err := u.SendFunc(u.SendBuf, m)
++			m.Data = nil // Never retain the caller's packet buffer.
++			if err != nil {
++				tooLarge, ok := err.(*quic.DatagramTooLargeError)
++				if !ok || off != 0 || tooLarge.MaxDatagramPayloadSize <= 0 || tooLarge.MaxDatagramPayloadSize >= int64(limit) {
++					return err
++				}
++				limit = int(tooLarge.MaxDatagramPayloadSize)
++				u.limit = limit
++				break
++			}
++			if end == len(data) {
++				if m.FragCount == 1 && total > u.limit {
++					u.limit = 0
++				}
++				return nil
++			}
++			m.FragID++
++			off = end
++		}
++	}
++}

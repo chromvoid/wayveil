@@ -1,0 +1,233 @@
+--- a/mobile/engine.go
++++ b/mobile/engine.go
+@@ -48,0 +49 @@
++	GatewayRelay      string        `json:"gateway_relay,omitempty"`
+@@ -105,0 +107,14 @@
++type gatewayRetry struct {
++	delay time.Duration
++	until time.Time
++}
++
++// Only connect accesses this map, at startup or under reconnectMu.
++func (e *Engine) gatewayFailure(id string, now time.Time) {
++	if e.gatewayRetries == nil {
++		e.gatewayRetries = make(map[string]gatewayRetry)
++	}
++	delay := min(5*time.Minute, max(30*time.Second, 2*e.gatewayRetries[id].delay))
++	e.gatewayRetries[id] = gatewayRetry{delay, now.Add(delay)}
++}
++
+@@ -107,0 +123,2 @@
++	gatewayRetries map[string]gatewayRetry
++
+@@ -252,0 +270,10 @@
++	if config.GatewayRelay != "" {
++		var connected bool
++		endpoints, connected = e.raceGateway(ctx, endpoints, config.GatewayRelay, &report)
++		if connected {
++			return nil
++		}
++		for _, a := range report {
++			allAuth = allAuth && a.Stage == "auth"
++		}
++	}
+@@ -268,15 +295,6 @@
+-		started := wallNow()
+-		attemptCtx, attemptCancel := context.WithTimeout(ctx, min(endpointTimeout, deadline.Sub(started)))
+-		stage := "handshake"
+-		transport, err := e.newTransport(attemptCtx, p)
+-		if err != nil {
+-			var stageErr endpointStageError
+-			var authErr coreErrs.AuthError
+-			if errors.As(err, &stageErr) {
+-				stage = stageErr.stage
+-			}
+-			if errors.As(err, &authErr) {
+-				stage = "auth"
+-			}
+-		} else {
+-			err = connectContextError(attemptCtx)
++		// Never delay either Hysteria2 path while a failed TCP fallback cools down.
++		backoff := config.GatewayRelay != "" && p.Kind != "hysteria2"
++		if backoff && time.Now().Before(e.gatewayRetries[p.ID].until) {
++			report = append(report, endpointAttempt{ID: p.ID, Kind: p.Kind, Stage: "backoff"})
++			allAuth = false
++			continue
+@@ -284,5 +302,6 @@
+-		if err == nil {
+-			stage = "probe"
+-			err = probeEndpoint(attemptCtx, transport)
+-			if err == nil {
+-				err = connectContextError(attemptCtx)
++		transport, attempt := e.tryEndpoint(ctx, p)
++		if backoff && ctx.Err() == nil {
++			if transport != nil {
++				delete(e.gatewayRetries, p.ID)
++			} else if attempt.Stage != "auth" {
++				e.gatewayFailure(p.ID, time.Now())
+@@ -291,8 +310,2 @@
+-		attemptCancel()
+-		if err == nil {
+-			stage = "ok"
+-		}
+-		if err != nil && transport != nil {
+-			_ = transport.Close()
+-		}
+-		report = append(report, endpointAttempt{ID: p.ID, Kind: p.Kind, Stage: stage, MS: max(0, wallNow().Sub(started).Milliseconds())})
++		report = append(report, attempt)
++		stage := attempt.Stage
+@@ -300 +313 @@
+-		if err != nil {
++		if transport == nil {
+@@ -330,0 +344,114 @@
++func (e *Engine) tryEndpoint(ctx context.Context, p endpoint) (vpnTransport, endpointAttempt) {
++	started := wallNow()
++	attemptCtx, attemptCancel := context.WithTimeout(ctx, endpointTimeout)
++	stage := "handshake"
++	transport, err := e.newTransport(attemptCtx, p)
++	if err != nil {
++		var stageErr endpointStageError
++		var authErr coreErrs.AuthError
++		if errors.As(err, &stageErr) {
++			stage = stageErr.stage
++		}
++		if errors.As(err, &authErr) {
++			stage = "auth"
++		}
++	} else {
++		err = connectContextError(attemptCtx)
++	}
++	if err == nil {
++		stage = "probe"
++		err = probeEndpoint(attemptCtx, transport)
++		if err == nil {
++			err = connectContextError(attemptCtx)
++		}
++	}
++	attemptCancel()
++	if err == nil {
++		stage = "ok"
++	}
++	if err != nil && transport != nil {
++		_ = transport.Close()
++		transport = nil
++	}
++	return transport, endpointAttempt{ID: p.ID, Kind: p.Kind, Stage: stage, MS: max(0, wallNow().Sub(started).Milliseconds())}
++}
++
++// Prefer a verified direct path for the first second. Only the receiver
++// owns delivered transports. A canceled sender closes its own result.
++func (e *Engine) raceGateway(ctx context.Context, endpoints []endpoint, relay string, report *[]endpointAttempt) ([]endpoint, bool) {
++	var direct, via endpoint
++	var rest []endpoint
++	for _, p := range endpoints {
++		switch {
++		case p.ID == relay && p.Kind == "hysteria2":
++			via = p
++		case p.Kind == "hysteria2" && direct.ID == "":
++			direct = p
++		default:
++			rest = append(rest, p)
++		}
++	}
++	if direct.ID == "" || via.ID == "" {
++		return endpoints, false
++	}
++	type result struct {
++		point     endpoint
++		transport vpnTransport
++		attempt   endpointAttempt
++	}
++	race, cancel := context.WithTimeout(ctx, 2400*time.Millisecond)
++	defer cancel()
++	results := make(chan result)
++	for _, p := range []endpoint{direct, via} {
++		go func(p endpoint) {
++			t, a := e.tryEndpoint(race, p)
++			select {
++			case results <- result{p, t, a}:
++			case <-race.Done():
++				if t != nil {
++					_ = t.Close()
++				}
++			}
++		}(p)
++	}
++	grace := time.NewTimer(time.Second)
++	defer grace.Stop()
++	var winner result
++	preferDirect := true
++	for remaining := 2; remaining > 0; {
++		select {
++		case <-race.Done():
++			remaining = 0
++		case <-grace.C:
++			preferDirect = false
++
++		case v := <-results:
++			remaining--
++			*report = append(*report, v.attempt)
++			if v.point.ID == direct.ID {
++				preferDirect = false
++			}
++			if v.transport != nil {
++				if winner.transport != nil {
++					_ = winner.transport.Close()
++				}
++				winner = v
++			}
++		}
++		if winner.transport != nil && !preferDirect {
++			break
++		}
++	}
++	if winner.transport == nil {
++		return rest, false
++	}
++	e.mu.Lock()
++	defer e.mu.Unlock()
++	if e.closed || ctx.Err() != nil {
++		_ = winner.transport.Close()
++		return nil, false
++	}
++	e.hy, e.activeID, e.lastGoodID, e.activeSince = winner.transport, winner.point.ID, winner.point.ID, time.Time{}
++	return nil, true
++}
++
+@@ -437 +564,7 @@
+-	ctx, cancel := context.WithTimeout(e.ctx, 8*time.Second)
++	timeout := 8 * time.Second
++	e.mu.RLock()
++	if e.config.GatewayRelay != "" {
++		timeout = 1500 * time.Millisecond
++	}
++	e.mu.RUnlock()
++	ctx, cancel := context.WithTimeout(e.ctx, timeout)
+@@ -442 +575 @@
+-			_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
++			_ = conn.SetDeadline(time.Now().Add(timeout))
+@@ -448 +581 @@
+-	response, err := (&http.Client{Transport: transport, Timeout: 8 * time.Second}).Do(request)
++	response, err := (&http.Client{Transport: transport, Timeout: timeout}).Do(request)
+@@ -549 +682,5 @@
+-	ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
++	timeout := 10 * time.Second
++	if config.GatewayRelay != "" {
++		timeout = 1800 * time.Millisecond
++	}
++	ctx, cancel := context.WithTimeout(e.ctx, timeout)
+--- a/mobile/endpoint_history_test.go
++++ b/mobile/endpoint_history_test.go
+@@ -334,0 +335,12 @@
++	}
++}
++
++func TestGatewayRetry(t *testing.T) {
++	var e Engine
++	now := time.Now()
++	for _, d := range []time.Duration{30, 60, 120, 240, 300, 300} {
++		e.gatewayFailure("tcp", now)
++		now = now.Add(d * time.Second)
++		if !e.gatewayRetries["tcp"].until.Equal(now) || len(e.gatewayRetries) != 1 {
++			t.Fatal("wrong fallback retry deadline")
++		}

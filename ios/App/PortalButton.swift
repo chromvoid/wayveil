@@ -14,25 +14,68 @@ enum Brand {
 
 struct PortalButton: View {
     let phase: TunnelPhase
+    let style: PortalStyle
+    /// The tunnel's live traffic in bytes per second, nil when it is not connected or not known yet.
+    let traffic: Double?
     let enabled: Bool
+    var viewportHeight: CGFloat = .infinity
     let action: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var scaledDiameter = 164.0
     @State private var logoBounds = CGRect.zero
     @State private var pressed = false
     private var diameter: CGFloat { min(236, scaledDiameter) }
+    #if os(iOS)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var showsMetal: Bool { !reduceMotion }
+    @State private var visible = true
+    private var portalActive: Bool { scenePhase == .active && visible }
+
+    private var phaseSymbol: String {
+        switch phase {
+        case .disconnected: return "power"
+        case .connecting: return "ellipsis"
+        case .connected: return "checkmark.shield.fill"
+        case .reconnecting: return "arrow.clockwise"
+        case .stopping: return "stop.fill"
+        case .error: return "exclamationmark.triangle.fill"
+        }
+    }
+    #else
+    private var showsMetal: Bool { true }
+    // A Mac window stays on screen while another app is in front; the renderer stops when it is hidden or minimized.
+    private var portalActive: Bool { scenePhase != .background }
+    #endif
 
     var body: some View {
         GeometryReader { geometry in
             let side = min(diameter + 128, geometry.size.width)
             let buttonDiameter = min(diameter, side * 0.6)
             ZStack {
+                #if os(iOS)
+                // The opaque centre of a rendered Metal frame covers this face as soon as it is ready.
+                Circle().fill(pressed ? Brand.ready : Brand.panel)
+                    .overlay {
+                        Circle().strokeBorder(
+                            LinearGradient(colors: [Brand.cyan, Brand.ready, Brand.cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            lineWidth: phase == .connected ? 4 : 2)
+                    }
+                    .frame(width: buttonDiameter * 1.37, height: buttonDiameter * 1.37)
+                    .accessibilityHidden(true)
+                Image("PortalCyan").resizable()
+                    .frame(width: logoBounds.width, height: logoBounds.height)
+                    .position(x: logoBounds.midX, y: logoBounds.midY)
+                    .accessibilityHidden(true)
+                #else
                 Circle().stroke(Brand.cyan.opacity(0.12), lineWidth: 1)
                     .frame(width: buttonDiameter * 1.37, height: buttonDiameter * 1.37)
                     .accessibilityHidden(true)
-                PortalEffect(phase: phase, buttonDiameter: buttonDiameter, logoBounds: logoBounds, active: scenePhase == .active,
-                             pressed: pressed)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                #endif
+                if showsMetal {
+                    PortalEffect(phase: phase, buttonDiameter: buttonDiameter, logoBounds: logoBounds, active: portalActive,
+                                 pressed: pressed, traffic: traffic, style: style)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
                 Button(action: action) {
                     VStack(spacing: 8) {
                         Color.clear.frame(width: buttonDiameter * 0.38, height: buttonDiameter * 0.38)
@@ -40,9 +83,24 @@ struct PortalButton: View {
                                 Color.clear.preference(key: PortalLogoBoundsKey.self,
                                                        value: proxy.frame(in: .named("portalStage")))
                             })
+                            #if os(iOS)
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: phaseSymbol)
+                                    .font(.system(size: buttonDiameter * 0.075, weight: .bold))
+                                    .frame(width: buttonDiameter * 0.14, height: buttonDiameter * 0.14)
+                                    .background(Brand.panel, in: Circle())
+                            }
+                            #endif
                             .accessibilityHidden(true)
                         Text(L(phase.running ? "disconnect" : "connect"))
+                            #if os(iOS)
+                            .font((buttonDiameter < 132 ? Font.caption : .subheadline).weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(width: buttonDiameter * 1.08)
+                            #else
                             .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 12)
+                            #endif
                     }
                     .foregroundColor(Brand.cyan)
                     .frame(width: buttonDiameter, height: buttonDiameter)
@@ -60,7 +118,15 @@ struct PortalButton: View {
             .onPreferenceChange(PortalLogoBoundsKey.self) { logoBounds = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        #if os(iOS)
+        .aspectRatio(1, contentMode: .fit)
+        .onGeometryChange(for: Bool.self) { proxy in
+            let frame = proxy.frame(in: .named("homeScroll"))
+            return frame.maxY > 0 && frame.minY < viewportHeight
+        } action: { visible = $0 }
+        #else
         .frame(height: diameter + 128)
+        #endif
     }
 }
 

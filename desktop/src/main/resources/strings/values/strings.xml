@@ -1,0 +1,131 @@
+<resources>
+    <!-- Copied verbatim from android/app/src/main/res/values/strings.xml. -->
+    <string name="app_name">Wayveil</string>
+    <string name="settings">Settings</string>
+    <string name="portal_animation">Connection animation</string>
+    <string name="portal_silk">Silk</string>
+    <string name="portal_eclipse">Eclipse</string>
+    <string name="portal_orbits">Orbits</string>
+    <string name="portal_aurora">Northern Lights</string>
+    <string name="disconnected">VPN is off</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connected">VPN is on</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="stopping">Disconnecting…</string>
+    <string name="connection_error">Couldn’t connect</string>
+    <string name="waiting_server">Waiting for the server…</string>
+    <string name="server_not_ready">The server isn\'t ready yet. Try connecting again in a minute.</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="add_profile">Add profile</string>
+    <string name="replace_profile">Replace profile</string>
+    <string name="profile">CONNECTION PROFILE</string>
+    <string name="remove_profile">Remove profile</string>
+    <string name="remove_confirm">Remove the saved connection profile from this device?</string>
+    <string name="remove">Remove</string>
+    <string name="route_ru">Russian sites directly</string>
+    <string name="routing_exceptions">Exceptions</string>
+    <string name="routing_exceptions_direct">Always direct</string>
+    <string name="routing_exceptions_proxy">Always through VPN</string>
+    <string name="routing_exceptions_hint">A site and its subdomains. These lists stay on this device. Always through VPN also works for Russian sites.</string>
+    <string name="routing_site_address">Site address</string>
+    <string name="routing_add">Add</string>
+    <string name="routing_remove">Remove %1$s</string>
+    <string name="routing_empty">Nothing here yet</string>
+    <string name="routing_invalid_domain">This is not a valid site address.</string>
+    <string name="routing_conflicting_entry">This site is already in the other list.</string>
+    <string name="routing_duplicate_entry">This site is already in the list.</string>
+    <string name="routing_too_many_entries">A list can hold up to 500 sites.</string>
+    <string name="routing_save_failed">Could not save the exceptions.</string>
+    <string name="routing_overrides_damaged">The saved exceptions are damaged and are not applied.</string>
+    <string name="routing_reconnect_hint">Changes apply after you reconnect.</string>
+    <string name="edit_disconnected">Disconnect to change the profile or routing.</string>
+    <string name="import_title">Import a profile</string>
+    <string name="profile_input">Connection link or profile JSON</string>
+    <string name="open_file">Open file</string>
+    <string name="import_profile">Import profile</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="about">About Wayveil</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="support">Support</string>
+    <string name="start_failed">Could not start the VPN. Check the profile, certificate, and VPN permission.</string>
+    <string name="profile_or_permission_required">Import a profile and allow the VPN connection first.</string>
+    <string name="read_failed">Could not read the profile file.</string>
+    <string name="save_failed">Could not securely save the profile. Try again.</string>
+    <string name="disconnect_first">Disconnect before importing another profile.</string>
+    <string name="dismiss_error">Dismiss error</string>
+    <string name="node_catalog">ACCESS</string>
+    <string name="activate_device">Agree and activate</string>
+    <string name="activation_disclosure">Activating sends a random installation ID, device model and access credentials to ChromVoid at link.chromvoid.com. The service stores this registration and connection reports to provide VPN access and enforce device limits. Removing access revokes this installation; it does not erase the stored server record. See the privacy policy to request deletion.</string>
+    <string name="access_activating">Activating… Waiting for node synchronization.</string>
+    <string name="access_valid_until">Access until %1$s</string>
+    <string name="no_nodes">No servers available yet. Refresh the list in a moment.</string>
+    <string name="refresh_catalog">Refresh catalog</string>
+    <string name="catalog_refreshing">Refreshing…</string>
+    <string name="remove_access">Remove device access</string>
+    <string name="remove_access_confirm">Revoke access for this installation and free its device slot?</string>
+    <string name="invalid_invitation">Invalid invitation. Use the full link from link.chromvoid.com.</string>
+    <string name="device_limit_reached">The device limit has been reached. Ask the owner to free a slot.</string>
+    <string name="activation_conflict">Device activation conflicts with an existing registration. Contact the owner.</string>
+    <string name="access_expired">Your access has expired. Ask the owner to extend it.</string>
+    <string name="access_revoked">Access to this device has been revoked. Contact the owner.</string>
+    <string name="node_unavailable">The selected node is unavailable. Refresh and choose another node.</string>
+    <string name="already_activated">This device already has access. Remove its current access before using another invitation.</string>
+    <string name="access_rate_limited">Too many activation attempts. Try again in a minute.</string>
+    <string name="access_network_error">Could not reach the access server. Check your connection and retry.</string>
+    <string name="other_vpn_active">Could not reach the access server. Another VPN appears to be on. Turn it off and try again.</string>
+    <string name="connection_title">Connection</string>
+    <string name="routing_title">Routing</string>
+    <string name="own_profile">Your own profile</string>
+    <string name="source_paste">Paste</string>
+    <string name="source_file">File</string>
+    <string name="clipboard_empty">There\'s no text on the clipboard.</string>
+    <string name="routing_exceptions_count">Exceptions: %1$d</string>
+    <string name="statistics">Statistics</string>
+    <string name="stats_server">Server</string>
+    <string name="stats_location">Location</string>
+    <string name="stats_address">Address</string>
+    <string name="stats_protocol">Protocol</string>
+    <string name="stats_protocol_value">Hysteria2 · UDP</string>
+    <string name="stats_port_speed">Port speed</string>
+    <string name="stats_port_hint">The server port\'s nominal speed is not a speed guarantee.</string>
+    <string name="stats_speed">Speed</string>
+    <string name="stats_now">Now</string>
+    <string name="stats_traffic">Traffic through VPN</string>
+    <string name="stats_session">This session</string>
+    <string name="stats_traffic_value">↓ %1$s\u0020\u0020↑ %2$s</string>
+    <string name="stats_unavailable">—</string>
+    <string-array name="stats_byte_units">
+        <item>B</item>
+        <item>KB</item>
+        <item>MB</item>
+        <item>GB</item>
+        <item>TB</item>
+    </string-array>
+    <string-array name="stats_speed_units">
+        <item>Kbit/s</item>
+        <item>Mbit/s</item>
+        <item>Gbit/s</item>
+    </string-array>
+    <!-- Copied from ios/App/Resources/en.lproj/Localizable.strings: the Mac wording. -->
+    <string name="add_profile_hint_mac">Link or file</string>
+    <string name="import_hint_mac">Paste an invitation link, a Wayveil profile or a Hysteria2 link, or open a profile file.</string>
+    <string name="route_ru_hint">.ru, .рф, .su and selected Russian service domains always use your regular connection. Other public traffic uses VPN.</string>
+    <!-- Linux only. -->
+    <string name="service_not_running">The Wayveil service is not running</string>
+    <string name="service_not_running_hint">Start it in a terminal:</string>
+    <string name="service_forbidden">This user may not control Wayveil. Sign in at the computer or join the wayveil group.</string>
+    <string name="service_error">The Wayveil service could not do this. Try again.</string>
+    <string name="tunnel_failed">The VPN connection stopped unexpectedly. Connect again.</string>
+    <string name="routing_categories">Go directly</string>
+    <string name="about_body_linux">Wayveil %1$s\n\nA personal VPN client with no advertising or analytics. Access and connection profiles are kept by the Wayveil system service and are readable only by root.</string>
+    <!-- The service chooses the node unless one is pinned. -->
+    <string name="node_auto">Auto</string>
+    <string name="node_auto_hint">Wayveil picks the node and moves to another one if it stops responding</string>
+    <string name="node_in_use">in use</string>
+    <!-- Windows only. -->
+    <string name="service_not_running_hint_windows">Start it in PowerShell as administrator:</string>
+    <string name="service_forbidden_windows">This user may not control Wayveil. Sign in to Windows at this computer, run Wayveil as administrator or join the local Wayveil group.</string>
+    <string name="about_body_windows">Wayveil %1$s\n\nA personal VPN client with no advertising or analytics. Access and connection profiles are kept by the Wayveil system service and are readable only by administrators.</string>
+</resources>

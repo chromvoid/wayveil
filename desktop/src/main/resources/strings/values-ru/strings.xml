@@ -1,0 +1,131 @@
+<resources>
+    <!-- Copied verbatim from android/app/src/main/res/values-ru/strings.xml. -->
+    <string name="app_name">Wayveil</string>
+    <string name="settings">Настройки</string>
+    <string name="portal_animation">Анимация подключения</string>
+    <string name="portal_silk">Шёлк</string>
+    <string name="portal_eclipse">Затмение</string>
+    <string name="portal_orbits">Орбиты</string>
+    <string name="portal_aurora">Северное сияние</string>
+    <string name="disconnected">VPN выключен</string>
+    <string name="connecting">Подключаемся…</string>
+    <string name="connected">VPN включён</string>
+    <string name="reconnecting">Восстанавливаем связь…</string>
+    <string name="stopping">Отключаемся…</string>
+    <string name="connection_error">Не удалось подключиться</string>
+    <string name="waiting_server">Ждём готовности сервера…</string>
+    <string name="server_not_ready">Сервер ещё не готов. Попробуй подключиться через минуту.</string>
+    <string name="connect">Подключиться</string>
+    <string name="disconnect">Отключиться</string>
+    <string name="add_profile">Добавить профиль</string>
+    <string name="replace_profile">Заменить профиль</string>
+    <string name="profile">ПРОФИЛЬ ПОДКЛЮЧЕНИЯ</string>
+    <string name="remove_profile">Удалить профиль</string>
+    <string name="remove_confirm">Удалить сохранённый профиль подключения с этого устройства?</string>
+    <string name="remove">Удалить</string>
+    <string name="route_ru">Российские сайты напрямую</string>
+    <string name="routing_exceptions">Исключения</string>
+    <string name="routing_exceptions_direct">Всегда напрямую</string>
+    <string name="routing_exceptions_proxy">Всегда через VPN</string>
+    <string name="routing_exceptions_hint">Сайт вместе с поддоменами. Списки хранятся только на этом устройстве. «Всегда через VPN» действует и для российских сайтов.</string>
+    <string name="routing_site_address">Адрес сайта</string>
+    <string name="routing_add">Добавить</string>
+    <string name="routing_remove">Удалить %1$s</string>
+    <string name="routing_empty">Пока пусто</string>
+    <string name="routing_invalid_domain">Не удалось распознать адрес сайта.</string>
+    <string name="routing_conflicting_entry">Этот сайт уже есть в другом списке.</string>
+    <string name="routing_duplicate_entry">Этот сайт уже в списке.</string>
+    <string name="routing_too_many_entries">В списке может быть до 500 сайтов.</string>
+    <string name="routing_save_failed">Не удалось сохранить исключения.</string>
+    <string name="routing_overrides_damaged">Сохранённые исключения повреждены и сейчас не действуют.</string>
+    <string name="routing_reconnect_hint">Изменения вступят в силу после переподключения.</string>
+    <string name="edit_disconnected">Отключись, чтобы изменить профиль или маршрутизацию.</string>
+    <string name="import_title">Импорт профиля</string>
+    <string name="profile_input">Ссылка подключения или JSON профиля</string>
+    <string name="open_file">Открыть файл</string>
+    <string name="import_profile">Импортировать</string>
+    <string name="cancel">Отмена</string>
+    <string name="close">Закрыть</string>
+    <string name="about">О Wayveil</string>
+    <string name="privacy_policy">Политика конфиденциальности</string>
+    <string name="support">Поддержка</string>
+    <string name="start_failed">Не удалось запустить VPN. Проверь профиль, сертификат и разрешение на VPN.</string>
+    <string name="profile_or_permission_required">Сначала импортируй профиль и разреши VPN-подключение.</string>
+    <string name="read_failed">Не удалось прочитать файл профиля.</string>
+    <string name="save_failed">Не удалось безопасно сохранить профиль. Попробуй ещё раз.</string>
+    <string name="disconnect_first">Отключись перед импортом другого профиля.</string>
+    <string name="dismiss_error">Закрыть сообщение</string>
+    <string name="node_catalog">ДОСТУП</string>
+    <string name="activate_device">Согласен, активировать</string>
+    <string name="activation_disclosure">При активации ChromVoid на link.chromvoid.com получает случайный идентификатор установки, модель устройства и данные доступа. Сервис хранит эту регистрацию и сведения о соединениях, чтобы предоставлять VPN-доступ и соблюдать лимит устройств. Отключение доступа отзывает регистрацию этой установки, но не удаляет сохранённую запись на сервере. Как запросить удаление — в политике конфиденциальности.</string>
+    <string name="access_activating">Активируем… Ожидаем синхронизацию ноды.</string>
+    <string name="access_valid_until">Доступ до %1$s</string>
+    <string name="no_nodes">Пока нет доступных серверов. Обнови список чуть позже.</string>
+    <string name="refresh_catalog">Обновить каталог</string>
+    <string name="catalog_refreshing">Обновляем…</string>
+    <string name="remove_access">Отключить устройство</string>
+    <string name="remove_access_confirm">Отозвать доступ этой установки и освободить место для устройства?</string>
+    <string name="invalid_invitation">Приглашение недействительно. Используй полную ссылку с link.chromvoid.com.</string>
+    <string name="device_limit_reached">Лимит устройств исчерпан. Попроси владельца освободить место.</string>
+    <string name="activation_conflict">Регистрация устройства конфликтует с существующей. Обратись к владельцу.</string>
+    <string name="access_expired">Срок доступа истёк. Попроси владельца продлить его.</string>
+    <string name="access_revoked">Доступ этого устройства отозван. Обратись к владельцу.</string>
+    <string name="node_unavailable">Выбранная нода недоступна. Обнови каталог и выбери другую.</string>
+    <string name="already_activated">Устройство уже активировано. Перед другим приглашением отключи текущий доступ.</string>
+    <string name="access_rate_limited">Слишком много попыток активации. Попробуй через минуту.</string>
+    <string name="access_network_error">Не удалось связаться с сервером доступа. Проверь сеть и повтори попытку.</string>
+    <string name="other_vpn_active">Не удалось связаться с сервером доступа. Похоже, включён другой VPN — выключи его и повтори попытку.</string>
+    <string name="connection_title">Подключение</string>
+    <string name="routing_title">Маршрутизация</string>
+    <string name="own_profile">Свой профиль</string>
+    <string name="source_paste">Вставить</string>
+    <string name="source_file">Файл</string>
+    <string name="clipboard_empty">В буфере обмена нет текста.</string>
+    <string name="routing_exceptions_count">Исключения: %1$d</string>
+    <string name="statistics">Статистика</string>
+    <string name="stats_server">Сервер</string>
+    <string name="stats_location">Расположение</string>
+    <string name="stats_address">Адрес</string>
+    <string name="stats_protocol">Протокол</string>
+    <string name="stats_protocol_value">Hysteria2 · UDP</string>
+    <string name="stats_port_speed">Скорость порта</string>
+    <string name="stats_port_hint">Номинальная скорость порта сервера, а не гарантия скорости.</string>
+    <string name="stats_speed">Скорость</string>
+    <string name="stats_now">Сейчас</string>
+    <string name="stats_traffic">Трафик через VPN</string>
+    <string name="stats_session">За сессию</string>
+    <string name="stats_traffic_value">↓ %1$s\u0020\u0020↑ %2$s</string>
+    <string name="stats_unavailable">—</string>
+    <string-array name="stats_byte_units">
+        <item>Б</item>
+        <item>КБ</item>
+        <item>МБ</item>
+        <item>ГБ</item>
+        <item>ТБ</item>
+    </string-array>
+    <string-array name="stats_speed_units">
+        <item>Кбит/с</item>
+        <item>Мбит/с</item>
+        <item>Гбит/с</item>
+    </string-array>
+    <!-- Copied from ios/App/Resources/ru.lproj/Localizable.strings: the Mac wording. -->
+    <string name="add_profile_hint_mac">Ссылка или файл</string>
+    <string name="import_hint_mac">Вставь ссылку-приглашение, профиль Wayveil или ссылку Hysteria2 либо открой файл профиля.</string>
+    <string name="route_ru_hint">.ru, .рф, .su и выбранные домены российских сервисов всегда идут через обычное соединение. Остальной публичный трафик — через VPN.</string>
+    <!-- Linux only. -->
+    <string name="service_not_running">Служба Wayveil не запущена</string>
+    <string name="service_not_running_hint">Запусти её в терминале:</string>
+    <string name="service_forbidden">Этому пользователю нельзя управлять Wayveil. Войди в систему за этим компьютером или вступи в группу wayveil.</string>
+    <string name="service_error">Служба Wayveil не смогла это сделать. Попробуй ещё раз.</string>
+    <string name="tunnel_failed">VPN-соединение неожиданно прервалось. Подключись заново.</string>
+    <string name="routing_categories">Идут напрямую</string>
+    <string name="about_body_linux">Wayveil %1$s\n\nЛичный VPN-клиент без рекламы и аналитики. Доступ и профили подключения хранит системная служба Wayveil, прочитать их может только root.</string>
+    <!-- The service chooses the node unless one is pinned. -->
+    <string name="node_auto">Авто</string>
+    <string name="node_auto_hint">Wayveil сам выбирает ноду и переходит на другую, если эта не отвечает</string>
+    <string name="node_in_use">сейчас</string>
+    <!-- Windows only. -->
+    <string name="service_not_running_hint_windows">Запусти её в PowerShell от имени администратора:</string>
+    <string name="service_forbidden_windows">Этому пользователю нельзя управлять Wayveil. Войди в Windows за этим компьютером, запусти Wayveil от имени администратора или вступи в локальную группу Wayveil.</string>
+    <string name="about_body_windows">Wayveil %1$s\n\nЛичный VPN-клиент без рекламы и аналитики. Доступ и профили подключения хранит системная служба Wayveil, прочитать их могут только администраторы.</string>
+</resources>

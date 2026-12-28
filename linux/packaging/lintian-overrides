@@ -1,0 +1,10 @@
+# The distribution intentionally ships a self-contained Compose application
+# image, including its private JVM, under the agreed /opt/wayveil location.
+wayveil: dir-or-file-in-opt *opt/wayveil/*
+
+# The pinned JVM and Skiko renderer carry their upstream native libraries.
+# They are private to the application image and updated with the whole package.
+wayveil: embedded-library *opt/wayveil/lib/*
+
+# HEV builds its pinned libyaml sources into the service through cgo.
+wayveil: embedded-library libyaml *usr/bin/wayveil*

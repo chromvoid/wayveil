@@ -1,0 +1,488 @@
+diff --git a/app/go.mod b/app/go.mod
+index 692b59d..5bdd22e 100644
+--- a/app/go.mod
++++ b/app/go.mod
+@@ -28,0 +29 @@ require (
++	golang.org/x/net v0.57.0
+@@ -84 +84,0 @@ require (
+-	golang.org/x/net v0.57.0 // indirect
+diff --git a/app/mobile/dns_test.go b/app/mobile/dns_test.go
+index 96743b2..89e1059 100644
+--- a/app/mobile/dns_test.go
++++ b/app/mobile/dns_test.go
+@@ -2128,0 +2129,128 @@ func TestEndpointSelectionAndReconnect(t *testing.T) {
++	t.Run("parallel-cold-start", func(t *testing.T) {
++		udp, _ := localHysteriaEndpoint(t)
++		silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer silent.Close()
++		udp.Port = silent.LocalAddr().(*net.UDPAddr).Port
++		tcp, _ := localXrayServer(t, "vless_reality", "")
++		isp := tcp
++		isp.ID = "isp.1.reality"
++		isp.Entry = &socksEntry{"127.0.0.1", 1, "user", "secret"}
++		wire := transportConfigJSON(t, []endpoint{udp, tcp, isp}, "")
++		wire = strings.Replace(wire, "{", "{\"parallel_start\":true,", 1)
++		e, err := Start(wire, &transportTestPlatform{})
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer e.Close()
++		if e.ActiveEndpoint() != tcp.ID {
++			t.Fatal("Expected TCP to win before ISP startup")
++		}
++		assertReport(t, []endpoint{tcp, udp}, []string{"ok", "cancelled"})
++	})
++	t.Run("entry-proxy-failover", func(t *testing.T) {
++		point, _ := localXrayServer(t, "vless_reality", "")
++		listener, err := net.Listen("tcp4", "127.0.0.1:0")
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer listener.Close()
++		var accepted atomic.Int64
++		serve := func(conn net.Conn) {
++			defer conn.Close()
++			exchange := func(request, response []byte) bool {
++				b := make([]byte, len(request))
++				if _, err := io.ReadFull(conn, b); err != nil || !bytes.Equal(b, request) {
++					return false
++				}
++				_, err := conn.Write(response)
++				return err == nil
++			}
++			if !exchange([]byte{5, 2, 0, 2}, []byte{5, 2}) ||
++				!exchange([]byte("\x01\x04user\x06secret"), []byte{1, 0}) ||
++				!exchange([]byte{5, 1, 0, 1, 127, 0, 0, 1, byte(point.Port >> 8), byte(point.Port)}, []byte{5, 0, 0, 1, 127, 0, 0, 1, 0, 0}) {
++				return
++			}
++			upstream, err := net.DialTimeout("tcp", net.JoinHostPort(point.Server, fmt.Sprint(point.Port)), time.Second)
++			if err != nil {
++				return
++			}
++			defer upstream.Close()
++			accepted.Add(1)
++			go func() { _, _ = io.Copy(upstream, conn); _ = upstream.Close() }()
++			_, _ = io.Copy(conn, upstream)
++		}
++		go func() {
++			for {
++				conn, err := listener.Accept()
++				if err != nil {
++					return
++				}
++				go serve(conn)
++			}
++		}()
++		port := listener.Addr().(*net.TCPAddr).Port
++		bad := point
++		bad.ID = "unavailable"
++		bad.Entry = &socksEntry{"127.0.0.1", port, "user", "wrong!"}
++		point.Entry = &socksEntry{"127.0.0.1", port, "user", "secret"}
++		points := []endpoint{bad, point}
++		e := startTransportEngine(t, points, "")
++		if e.ActiveEndpoint() != point.ID || accepted.Load() < 2 || strings.Contains(LastStartReport(), "secret") {
++			t.Fatal("Expected protected REALITY handshake and transfer through the second entry")
++		}
++		assertReport(t, points, []string{"handshake", "ok"})
++
++		check := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
++		defer check.Close()
++		old := startupCheckAddr
++		startupCheckAddr = check.Listener.Addr().String()
++		defer func() { startupCheckAddr = old }()
++		direct := point
++		direct.Entry, direct.ID = nil, "direct"
++		failed := direct
++		failed.ID, failed.Port = "failed", 1
++		wire := transportConfigJSON(t, []endpoint{failed, direct, point}, point.ID)
++		wire = strings.Replace(wire, "{", "{\"entry_fallback\":true,", 1)
++		before := accepted.Load()
++		cold, err := Start(wire, &transportTestPlatform{})
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer cold.Close()
++		client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
++			DisableKeepAlives: true,
++			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
++				return cold.proxyTCPContext(ctx, addr)
++			},
++		}}
++		response, err := client.Get(check.URL)
++		if err != nil {
++			t.Fatal(err)
++		}
++		response.Body.Close()
++		if response.StatusCode != 204 || accepted.Load()-before != 2 || cold.hy.(*xrayTransport).startup.Load() != nil {
++			t.Fatal("Expected one stream each for the transfer and final check")
++		}
++		now := time.Now()
++		cold.retryDirect(now)
++		cold.retryDirect(now.Add(4 * time.Minute))
++		if cold.ActiveEndpoint() != point.ID {
++			t.Fatal("Retried the entry too early")
++		}
++		cold.proxyRx.Add(65536)
++		cold.retryDirect(now.Add(5 * time.Minute))
++		if cold.ActiveEndpoint() != point.ID {
++			t.Fatal("Interrupted a busy entry")
++		}
++		cold.retryDirect(now.Add(6 * time.Minute))
++		if cold.ActiveEndpoint() != point.ID {
++			t.Fatal("A failed direct probe replaced the entry")
++		}
++		cold.retryDirect(now.Add(11 * time.Minute))
++		if cold.ActiveEndpoint() != direct.ID || accepted.Load()-before != 2 {
++			t.Fatal("Expected a verified direct path without another proxy connection")
++		}
++	})
+diff --git a/app/mobile/endpoints.go b/app/mobile/endpoints.go
+index f622468..616021f 100644
+--- a/app/mobile/endpoints.go
++++ b/app/mobile/endpoints.go
+@@ -14,0 +15,7 @@ import (
++type socksEntry struct {
++	Server   string `json:"server"`
++	Port     int    `json:"server_port"`
++	Username string `json:"username"`
++	Password string `json:"password"`
++}
++
+@@ -36,0 +44,2 @@ type endpoint struct {
++
++	Entry *socksEntry `json:"entry_socks5,omitempty"`
+@@ -76,0 +86,5 @@ func (p *endpoint) UnmarshalJSON(wire []byte) error {
++		case "entry_socks5":
++			if (kind != "vless_reality" && kind != "vless_xhttp") || string(valueJSON) == "null" {
++				return nil
++			}
++			allowed = true
+@@ -175,0 +190,6 @@ func (p *endpoint) validate() error {
++	if s := p.Entry; s != nil {
++		if net.ParseIP(s.Server).To4() == nil || s.Port < 1 || s.Port > 65535 ||
++			len(s.Username) < 1 || len(s.Username) > 255 || len(s.Password) < 1 || len(s.Password) > 255 {
++			return endpointFieldError("entry_socks5", "is invalid")
++		}
++	}
+diff --git a/app/mobile/xray.go b/app/mobile/xray.go
+index 1a0f29d..0e86e58 100644
+--- a/app/mobile/xray.go
++++ b/app/mobile/xray.go
+@@ -36,0 +37 @@ import (
++	"golang.org/x/net/proxy"
+@@ -48,0 +50,2 @@ type xrayTransport struct {
++	entry      *socksEntry
++	startup    atomic.Pointer[xrayStream]
+@@ -157 +160 @@
+-	t := &xrayTransport{engine: e, ctx: lifetime, cancel: cancel, ping: ping, ownerToken: xrayOwnerCounter.Add(1),
++	t := &xrayTransport{entry: p.Entry, engine: e, ctx: lifetime, cancel: cancel, ping: ping, ownerToken: xrayOwnerCounter.Add(1),
+@@ -198 +201,9 @@
+-	if ping != nil {
++	if ctx.Value(startupCheckKey{}) != nil {
++		// The mandatory transfer probe authenticates REALITY itself. Instead
++		// of a throwaway handshake, prepare the final check's TCP stream in
++		// parallel. The client still performs fresh TLS and HTTP over the VPN.
++		if conn, err := t.TCPContext(ctx, startupCheckAddr); err == nil {
++			t.startup.Store(conn.(*xrayStream))
++			time.AfterFunc(4*time.Second, t.closeStartup)
++		}
++	} else if ping != nil {
+@@ -296,0 +308,10 @@
++type startupCheckKey struct{}
++
++var startupCheckAddr = "1.1.1.1:443"
++
++func (t *xrayTransport) closeStartup() {
++	if conn := t.startup.Swap(nil); conn != nil {
++		_ = conn.Close()
++	}
++}
++
+@@ -300,0 +322,5 @@
++	if address == startupCheckAddr {
++		if conn := t.startup.Swap(nil); conn != nil {
++			return conn, nil
++		}
++	}
+@@ -360,0 +387 @@
++	t.closeStartup()
+@@ -418 +445,15 @@
+-	conn, err := dialer.DialContext(ctx, "tcp", dest.NetAddr())
++	// Keep socket protection on the physical first hop. REALITY and XHTTP
++	// still authenticate the original VPN server over the connected stream.
++	var outbound proxy.ContextDialer = &dialer
++	if s := t.entry; s != nil {
++		via, err := proxy.SOCKS5("tcp", net.JoinHostPort(s.Server, strconv.Itoa(s.Port)),
++			&proxy.Auth{User: s.Username, Password: s.Password}, &dialer)
++		if err != nil {
++			return nil, errors.New("Could not configure the VPN entry proxy.")
++		}
++		outbound = via.(proxy.ContextDialer)
++		var finish context.CancelFunc
++		ctx, finish = context.WithTimeout(ctx, dialer.Timeout)
++		defer finish()
++	}
++	conn, err := outbound.DialContext(ctx, "tcp", dest.NetAddr())
+diff --git a/app/mobile/engine.go b/app/mobile/engine.go
+--- a/app/mobile/engine.go
++++ b/app/mobile/engine.go
+@@ -51,0 +52,2 @@ type mobileConfig struct {
++	ParallelStart     bool          `json:"parallel_start,omitempty"`
++	EntryFallback     bool          `json:"entry_fallback,omitempty"`
+@@ -125,8 +127,14 @@ type Engine struct {
+-	flowMu      sync.Mutex
+-	flows       map[io.Closer]struct{}
+-	generation  atomic.Uint64
+-	tx          atomic.Int64
+-	rx          atomic.Int64
+-	proxyTx     atomic.Int64
+-	proxyRx     atomic.Int64
+-	download    downloadStats
++
++	// Direct retries run on successful health checks, serialized by switching.
++	nextDirect   time.Time
++	directCursor int
++	lastTraffic  int64
++
++	flowMu     sync.Mutex
++	flows      map[io.Closer]struct{}
++	generation atomic.Uint64
++	tx         atomic.Int64
++	rx         atomic.Int64
++	proxyTx    atomic.Int64
++	proxyRx    atomic.Int64
++	download   downloadStats
+@@ -159 +167,8 @@ func StartReplacement(configJSON string, platform Platform, previous *Engine) (*
+-	if err := e.connect(c.PreferredEndpoint); err != nil {
++	e.config.EntryFallback = false
++	e.config.ParallelStart = false
++	if (c.ParallelStart || c.EntryFallback) && !c.WhitelistMode && !c.AdaptiveEndpoints {
++		err = e.parallelStart(c.EntryFallback)
++	} else {
++		err = e.connect(c.PreferredEndpoint)
++	}
++	if err != nil {
+@@ -240,0 +256,10 @@ func (e *Engine) connect(first string) error {
++	// A reconnect may remember the paid path. Exhaust ordinary paths first.
++	slices.SortStableFunc(endpoints, func(a, b endpoint) int {
++		if (a.Entry == nil) == (b.Entry == nil) {
++			return 0
++		}
++		if a.Entry == nil {
++			return -1
++		}
++		return 1
++	})
+@@ -268,32 +293,4 @@ func (e *Engine) connect(first string) error {
+-		attemptCtx, attemptCancel := context.WithTimeout(ctx, min(endpointTimeout, deadline.Sub(started)))
+-		stage := "handshake"
+-		transport, err := e.newTransport(attemptCtx, p)
+-		if err != nil {
+-			var stageErr endpointStageError
+-			var authErr coreErrs.AuthError
+-			if errors.As(err, &stageErr) {
+-				stage = stageErr.stage
+-			}
+-			if errors.As(err, &authErr) {
+-				stage = "auth"
+-			}
+-		} else {
+-			err = connectContextError(attemptCtx)
+-		}
+-		if err == nil {
+-			stage = "probe"
+-			err = probeEndpoint(attemptCtx, transport)
+-			if err == nil {
+-				err = connectContextError(attemptCtx)
+-			}
+-		}
+-		attemptCancel()
+-		if err == nil {
+-			stage = "ok"
+-		}
+-		if err != nil && transport != nil {
+-			_ = transport.Close()
+-		}
+-		report = append(report, endpointAttempt{ID: p.ID, Kind: p.Kind, Stage: stage, MS: max(0, wallNow().Sub(started).Milliseconds())})
+-		allAuth = allAuth && stage == "auth"
+-		if err != nil {
++		transport, attempt := e.probeTransport(ctx, p, min(endpointTimeout, deadline.Sub(started)), started)
++		report = append(report, attempt)
++		allAuth = allAuth && attempt.Stage == "auth"
++		if transport == nil {
+@@ -329,0 +327,127 @@ func (e *Engine) connect(first string) error {
++func (e *Engine) probeTransport(ctx context.Context, p endpoint, limit time.Duration, started time.Time) (vpnTransport, endpointAttempt) {
++	attemptCtx, attemptCancel := context.WithTimeout(ctx, limit)
++	stage := "handshake"
++	transport, err := e.newTransport(attemptCtx, p)
++	if err != nil {
++		var stageErr endpointStageError
++		var authErr coreErrs.AuthError
++		if errors.As(err, &stageErr) {
++			stage = stageErr.stage
++		}
++		if errors.As(err, &authErr) {
++			stage = "auth"
++		}
++	} else {
++		err = connectContextError(attemptCtx)
++	}
++	if err == nil {
++		stage = "probe"
++		err = probeEndpoint(attemptCtx, transport)
++		if err == nil {
++			err = connectContextError(attemptCtx)
++		}
++	}
++	attemptCancel()
++	if err == nil {
++		stage = "ok"
++	}
++	if err != nil && transport != nil {
++		_ = transport.Close()
++		transport = nil
++	}
++	return transport, endpointAttempt{ID: p.ID, Kind: p.Kind, Stage: stage, MS: max(0, wallNow().Sub(started).Milliseconds())}
++}
++
++// Native plans start a separate fallback core only after ordinary attempts fail.
++// Keep direct endpoints in that core for retries, but dial only one entry at a time.
++func (e *Engine) parallelStart(entryFallback bool) error {
++	var udp, tcp []endpoint
++	for _, p := range e.attemptOrder(e.config, e.config.PreferredEndpoint) {
++		if (p.Entry != nil) != entryFallback {
++			continue
++		}
++		if p.Kind == "hysteria2" {
++			udp = append(udp, p)
++		} else {
++			tcp = append(tcp, p)
++		}
++	}
++	ctx, cancel := context.WithTimeout(e.ctx, maxConnectTimeout)
++	defer cancel()
++	tcpTimer := time.NewTimer(300 * time.Millisecond)
++	defer tcpTimer.Stop()
++	concurrency := 6
++	if entryFallback {
++		concurrency = 1
++	}
++	type result struct {
++		attempt   endpointAttempt
++		transport vpnTransport
++	}
++	results := make(chan result)
++	var pending int
++	start := func(p endpoint) {
++		pending++
++		go func() {
++			attemptCtx := ctx
++			if p.Entry != nil && p.Kind == "vless_reality" && !p.Mux {
++				attemptCtx = context.WithValue(ctx, startupCheckKey{}, true)
++			}
++			transport, attempt := e.probeTransport(attemptCtx, p, endpointTimeout, wallNow())
++			results <- result{attempt, transport}
++		}()
++	}
++	report := make([]endpointAttempt, 0, len(e.config.Endpoints))
++	points := append(udp, tcp...)
++	tcpReady := false
++	for ctx.Err() == nil {
++		for len(points) > 0 && pending < concurrency {
++			if points[0].Kind != "hysteria2" && !tcpReady && pending > 0 {
++				break
++			}
++			start(points[0])
++			points = points[1:]
++		}
++		if pending == 0 {
++			break
++		}
++		select {
++		case <-tcpTimer.C:
++			tcpReady = true
++		case <-ctx.Done():
++		case r := <-results:
++			pending--
++			report = append(report, r.attempt)
++			if r.transport != nil {
++				// The engine is still private to StartReplacement. Only this
++				// goroutine may install a verified transport.
++				e.hy, e.activeID, e.lastGoodID = r.transport, r.attempt.ID, r.attempt.ID
++				cancel()
++			}
++		}
++	}
++	// A second probe may already have succeeded when cancellation arrived.
++	for ; pending > 0; pending-- {
++		r := <-results
++		if r.transport != nil {
++			_ = r.transport.Close()
++		}
++		r.attempt.Stage = "cancelled"
++		report = append(report, r.attempt)
++	}
++	encoded, _ := json.Marshal(report)
++	lastStartReport.Store(string(encoded))
++	if e.hy != nil {
++		return nil
++	}
++	for _, attempt := range report {
++		if attempt.Stage != "auth" {
++			return errEndpointCheck
++		}
++	}
++	if len(report) == 0 {
++		return errEndpointCheck
++	}
++	return errEndpointAuth
++}
++
+@@ -454,0 +579 @@ func (e *Engine) Check() error {
++	e.retryDirect(wallNow())
+@@ -457,0 +583,42 @@ func (e *Engine) Check() error {
++// Try one direct transport every five minutes on a healthy entry. Promotion
++// closes existing streams, so defer it while traffic is flowing.
++func (e *Engine) retryDirect(now time.Time) {
++	if !e.switching.CompareAndSwap(false, true) {
++		return
++	}
++	defer e.switching.Store(false)
++	e.mu.RLock()
++	active, gen, config := e.activeID, e.generation.Load(), e.config
++	e.mu.RUnlock()
++	i := pointIndex(config.Endpoints, active)
++	if i < 0 || config.Endpoints[i].Entry == nil {
++		return
++	}
++	traffic := e.proxyRx.Load() + e.proxyTx.Load()
++	growth := traffic - e.lastTraffic
++	e.lastTraffic = traffic
++	if e.nextDirect.IsZero() {
++		e.nextDirect = now.Add(5 * time.Minute)
++	}
++	if now.Before(e.nextDirect) || growth >= 16*1024 {
++		return
++	}
++	e.nextDirect = now.Add(5 * time.Minute)
++	for range config.Endpoints {
++		p := config.Endpoints[e.directCursor%len(config.Endpoints)]
++		e.directCursor++
++		if p.Entry != nil || p.Kind == cdnEndpointKind {
++			continue
++		}
++		transport, ok := e.probeCandidate(e.ctx, p, 4*time.Second, false)
++		if ok {
++			if e.proxyRx.Load()+e.proxyTx.Load()-traffic >= 16*1024 {
++				_ = transport.Close()
++				return
++			}
++			e.promote(transport, p.ID, gen, false)
++		}
++		return
++	}
++}
++

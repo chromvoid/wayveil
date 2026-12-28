@@ -1,60 +1,51 @@
-# Wayveil for iOS and Android
+# Wayveil
 
-Native SwiftUI and Jetpack Compose Hysteria2 VPN clients with the same connection-profile format and routing modes. The networking stack is the ChromVoid Hysteria mobile fork plus HEV SOCKS5 tunnel. Import your own compatible connection profile. No server credentials, VPN subscription, or user profiles are included.
+Wayveil is a VPN client for Windows, Linux, Android, iOS and macOS. You need a compatible profile or invitation to connect. The hosted service and its administration tools are separate.
 
-This repository contains both clients, their networking sources, the native integration, and build inputs. The separately operated service backend is outside this source release. Private development history, operator tools, signing keys, provisioning profiles, and account credentials are excluded.
+[Downloads and release notes](https://github.com/chromvoid/wayveil/releases) · [Support](https://link.chromvoid.com/support) · [Privacy](https://link.chromvoid.com/privacy)
 
-## Source version
+## Windows
 
-- iOS: 0.1.0, build 8; bundle identifier `com.chromvoid.vpn`.
-- Android: 0.1.1, version code 6; application ID `com.chromvoid.wayveil`. This snapshot contains the current MIT client source; no Android binary is tied to this tag. Historical binaries remain associated with their own source tags; this source release does not replace those artifacts.
-- Source tag: `ios-v0.1.0-build.8`; this snapshot contains both current clients under the Wayveil name, first-party MIT licensing, the shared client routing rules under `routing/` and the current portal design.
-- Hysteria: [ChromVoid mobile fork](https://github.com/chromvoid/hysteria/tree/91d0786404bbaefc491353da2cdf7708f3c37228), branch `wayveil-mobile`, commit `91d0786404bbaefc491353da2cdf7708f3c37228`, based on upstream `ca8fbd874fd6ca82413948de6dc5924405e103e1`. The complete fork is included under `third_party/hysteria`. Physical destination addresses on iOS resolve through native `getaddrinfo` with `AF_UNSPEC` and `AI_DEFAULT`, allowing iOS NAT64 synthesis. The mobile core applies the client routing rules from `routing/default-rules.json`; its decision fixture matches `routing/testdata/decisions.json`.
-- HEV: commit `55cc2efc280f3a72ffc60ce856772b57f5122e9c`, with four pinned submodules expanded under `third_party/hev`. The ChromVoid lifecycle patch `native/hev/hev-reset-stop.patch` is already applied. The Android integration uses only the JNI adapter in `native/hev`, excluding HEV's original application adapter. Exact pins and hashes are recorded in `SOURCE.json`.
-- Go dependencies and gomobile v0.1.12 tool/runtime sources are included under `third_party/hysteria/app/vendor`, with original licenses and `vendor/modules.txt`. The app module keeps local replacements for the modified core and extras modules; its vendored copies preserve those changes.
-- The unused Windows `third-part/wintun` subtree and its precompiled DLLs are excluded. Upstream Git ignore files are omitted so vendored source remains visible in this source mirror.
-- This is a source release, not an announcement of App Store or Google Play availability. Historical snapshots remain under their own source tags. It does not update the App Store draft or submit a build for review.
+Download the x64 MSI from Releases. Compare its SHA-256 with the release checksum before running it as an administrator. The installer adds a system service and a Start menu shortcut. Uninstall through Windows Settings.
 
-## Build
+    Get-FileHash .\Wayveil-*-x64.msi -Algorithm SHA256
 
-The tested toolchain is macOS, Xcode 27.0, XcodeGen 2.46.0, Go 1.27.3, JDK 21, Android SDK 36 and Android NDK 29.0.13846066. Gradle 9.4.1 is pinned by the included wrapper and distribution checksum. Deployment targets are iOS 16 and Android 10 (API 29); Android native ABIs are arm64-v8a and x86_64. Put Go and XcodeGen on PATH and select Xcode with `xcode-select`.
+To build the installer, use a Mac with Docker Desktop, Python 3, Git and SSH. Set WAYVEIL_WIN_VM to an SSH destination with an elevated PowerShell shell on a disposable Windows x64 build machine. Install Visual Studio 2022 Build Tools with MSVC and Clang, MSYS2 in C:\msys64, Temurin 21 in C:\tools\jdk21 and WiX 3.14 in C:\tools\wix314.
 
-```sh
-scripts/build-mobile-core.sh
-xcodegen generate --spec ios/project.yml --project ios
-xcodebuild -project ios/Wayveil.xcodeproj -scheme Wayveil \
-  -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath .local/DerivedData CODE_SIGNING_ALLOWED=NO build
-cd android
-./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
-```
+    windows/scripts/build-msi.sh
 
-The shared script builds both Apple and Android networking artifacts from the included sources. It uses `GOWORK=off` and `GOFLAGS=-mod=vendor`, and builds gomobile/gobind from the vendored v0.1.12 tool source. No precompiled framework, AAR, native library, or original publisher signing key is required. The Android SDK/NDK must be installed (`ANDROID_HOME` and `ANDROID_NDK_HOME` can override their default locations). Gradle downloads its pinned distribution and Maven dependencies on the first build. The unsigned Android release output is not ready for store upload until signed with your own key.
+The MSI is written to .local/windows/. Windows and Linux share the Compose UI in desktop/ and the Go service in linux/. Run the UI tests with JDK 21.
 
-For physical iOS devices, select your own paid Apple Developer team for both targets. Use bundle identifiers registered to that team if the existing identifiers are unavailable. Both targets need the packet-tunnel Network Extension capability and the same team-prefixed Keychain access group. Simulator builds intentionally refuse to create a VPN tunnel.
+    (cd desktop && ./gradlew test)
 
-To run the existing iOS tests, replace `SIMULATOR_UDID` with an available simulator:
+## Linux
 
-```sh
-xcodebuild -project ios/Wayveil.xcodeproj -scheme Wayveil \
-  -destination 'platform=iOS Simulator,id=SIMULATOR_UDID' \
-  -derivedDataPath .local/DerivedData CODE_SIGNING_ALLOWED=NO test
-```
+Build an amd64 package for Ubuntu 22.04+ or Debian 12 with Docker Buildx. Set DOCKER_CONTEXT to your Docker context if it differs from desktop-linux.
 
-The Go mobile tests can run independently with `cd third_party/hysteria/app && GOWORK=off GOFLAGS=-mod=vendor go test ./mobile`. `SOURCE-SHA256SUMS` covers all published files except that manifest itself; build outputs are ignored.
+    linux/scripts/build-deb.sh
+    sudo apt install ./.local/deb/wayveil_$(cat linux/VERSION)_amd64.deb
 
-## License and attribution
+Launch Wayveil from the application menu or use the wayveil command.
 
-Copyright (c) 2026 ChromVoid LLC for the first-party clients, licensed under MIT; see `LICENSE`. Preserve the copyright and permission notice when redistributing substantial portions. The owner authorized this first-party MIT grant for the current release. Historical GPL source tags and binaries remain unchanged.
+## Android
 
-The networking runtime uses MIT, BSD, and Apache-2.0 components. Its Hysteria fork is pinned to `91d0786404bbaefc491353da2cdf7708f3c37228`, including native iOS address resolution and HEV integration. Matching package hashes and bounded build verification are recorded in `SOURCE.json`. The signed iOS build 8 carries clean Hysteria revision `91d0786404bbaefc491353da2cdf7708f3c37228` and passed 25 existing iOS unit tests on a simulator. New physical-device tests, Android binaries and store approvals are not claimed for this tag. This statement concerns the selected mobile networking runtime, not every optional server, test, or build-tool package in the complete source inventory. Hysteria and HEV retain their MIT licenses; HEV's lwIP submodule retains its BSD license. Go and gomobile retain their BSD notices. Native integration code is MIT. AndroidX graphics-path is Apache-2.0.
+Install Go 1.27.3, JDK 21, Android SDK 36 and NDK 29.0.13846066. Set ANDROID_HOME to the SDK directory.
 
-Preserve the full notices in `ios/App/Resources/ThirdPartyNotices.txt`, `android/app/src/main/assets/LICENSES.txt`, all licenses under `third_party`, and `native/hev/LICENSE`. The native notices include original libyaml attribution in addition to its fork attribution. Apple/Android SDKs, Xcode, system libraries, the Go compiler, and other generally available build tools are not redistributed here; the Gradle wrapper JAR is included as a build tool.
+    scripts/build-mobile-core.sh --android-only
+    (cd android && ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug)
 
-The first-party MIT grant does not relicense third-party code, change platform agreements or announce store approval. Signed-package upload, App Review submission and public release are separate publisher actions.
+## iOS and macOS
 
-## Links
+Use the Android prerequisites above on a Mac with Xcode 27 and XcodeGen. The full core build produces both Android and Apple libraries.
 
-- [Versioned source](https://github.com/chromvoid/wayveil/releases/tag/ios-v0.1.0-build.8)
-- [Privacy](https://link.chromvoid.com/privacy)
-- [Support](https://link.chromvoid.com/support)
+    scripts/build-mobile-core.sh
+    xcodegen generate --spec ios/project.yml --project ios
+    open ios/Wayveil.xcodeproj
+
+Choose Wayveil for iOS 16+ or WayveilMac for macOS 13+. Device builds require a signing team, matching bundle identifiers, Network Extension and shared Keychain entitlements. The macOS packet tunnel uses an app extension for Mac App Store distribution.
+
+## Source and licenses
+
+Run `shasum -a 256 -c SOURCE-SHA256SUMS` from the repository root to verify the snapshot. Build scripts fetch pinned dependencies, including [Hysteria](https://github.com/chromvoid/hysteria) and [HEV](https://github.com/heiher/hev-socks5-tunnel). Network access is required on a clean machine.
+
+Wayveil's own code is [MIT licensed](LICENSE). Dependencies retain their respective licenses. See the [native notices](native/hev/LICENSE), [Android notices](android/app/src/main/assets/LICENSES.txt), [Apple notices](ios/App/Resources/ThirdPartyNotices.txt) and [Linux notices](linux/packaging/copyright). Windows includes Wintun and its license.

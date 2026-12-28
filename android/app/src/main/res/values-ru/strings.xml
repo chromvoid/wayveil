@@ -1,5 +1,30 @@
 <resources>
     <string name="app_name">Wayveil</string>
+    <string name="settings">Настройки</string>
+    <string name="appearance">Оформление</string>
+    <string name="home_layout">Главный экран</string>
+    <string name="home_minimal_hint">Крупная кнопка подключения и основные действия</string>
+    <string name="home_balanced_hint">Скорость и задержка · По умолчанию</string>
+    <string name="home_dashboard_hint">Данные подключения и график скорости</string>
+    <string name="home_download">Загрузка</string>
+    <string name="home_upload">Отдача</string>
+    <string name="home_last_minute">−60 с</string>
+    <string name="home_auto_server">Автовыбор сервера</string>
+    <string name="home_manual">Вручную</string>
+    <string name="home_speed_kb">КБ/с</string>
+    <string name="home_speed_unit">МБ/с</string>
+    <string name="home_apps">Приложения</string>
+    <string name="home_sites">Правила сайтов</string>
+    <string name="home_apps_sites">Приложения и сайты</string>
+    <string name="done">Готово</string>
+    <string name="portal_animation">Анимация подключения</string>
+    <string name="portal_silk">Шёлк</string>
+    <string name="portal_eclipse">Затмение</string>
+    <string name="portal_orbits">Орбиты</string>
+    <string name="portal_aurora">Северное сияние</string>
+    <string name="tile_on">Включён</string>
+    <string name="tile_off">Выключен</string>
+    <string name="tile_add">Добавить в шторку</string>
     <string name="disconnected">VPN выключен</string>
     <string name="connecting">Подключаемся…</string>
     <string name="connected">VPN включён</string>
@@ -7,6 +32,7 @@
     <string name="stopping">Отключаемся…</string>
     <string name="connection_error">Не удалось подключиться</string>
     <string name="waiting_server">Ждём готовности сервера…</string>
+    <string name="server_not_ready">Сервер ещё не готов. Попробуй подключиться через минуту.</string>
     <string name="connect">Подключиться</string>
     <string name="disconnect">Отключиться</string>
     <string name="add_profile">Добавить профиль</string>
@@ -15,14 +41,26 @@
     <string name="remove_profile">Удалить профиль</string>
     <string name="remove_confirm">Удалить сохранённый профиль подключения с этого устройства?</string>
     <string name="remove">Удалить</string>
-    <string name="route_all">Весь интернет через VPN</string>
     <string name="route_ru">Российские сайты напрямую</string>
-    <string name="route_all_hint">Публичный интернет-трафик идёт через VPN-сервер. Устройства локальной сети остаются доступны.</string>
-    <string name="route_ru_hint">.ru, .рф, .su и выбранные домены российских сервисов идут через обычное соединение. Остальной публичный трафик — через VPN.</string>
+    <string name="route_ru_hint">.ru, .рф, .su и выбранные домены российских сервисов всегда идут через обычное соединение. Остальной публичный трафик выбранных приложений — через VPN.</string>
+    <string name="vpn_apps_title">Приложения через VPN</string>
+    <string name="vpn_apps_count">Выбрано: %1$d</string>
+    <string name="vpn_apps_none">Приложения не выбраны</string>
+    <string name="vpn_apps_hint">Без галочки трафик идёт напрямую.</string>
+    <string name="vpn_apps_search">Название или пакет</string>
+    <string name="vpn_apps_clear_search">Очистить поиск</string>
+    <string name="vpn_apps_all">Все</string>
+    <string name="vpn_apps_selected">Выбрано</string>
+    <string name="vpn_apps_not_found">Ничего не найдено</string>
+    <string name="vpn_apps_show_all">Показать все приложения</string>
+    <string name="vpn_apps_add_reconnect">При добавлении приложения VPN переподключится.</string>
+    <string name="vpn_apps_last">Если снять последнюю галочку, VPN отключится.</string>
+    <string name="vpn_apps_required">Выбери хотя бы одно приложение для VPN.</string>
+    <string name="vpn_changes_reconnect">После изменения VPN переподключится автоматически.</string>
     <string name="routing_exceptions">Исключения</string>
     <string name="routing_exceptions_direct">Всегда напрямую</string>
     <string name="routing_exceptions_proxy">Всегда через VPN</string>
-    <string name="routing_exceptions_hint">Сайт вместе с поддоменами. Списки хранятся только на этом устройстве и действуют в обоих режимах.</string>
+    <string name="routing_exceptions_hint">Сайт вместе с поддоменами. Списки хранятся только на этом устройстве. «Всегда через VPN» действует и для российских сайтов.</string>
     <string name="routing_site_address">Адрес сайта</string>
     <string name="routing_add">Добавить</string>
     <string name="routing_remove">Удалить %1$s</string>
@@ -45,11 +83,17 @@
     <string name="close">Закрыть</string>
     <string name="about">О Wayveil</string>
     <string name="about_body">Wayveil %1$s\nСетевое ядро: %2$s\n\nЛичный VPN-клиент без рекламы и аналитики. Профили зашифрованы с помощью Android Keystore. Резервное копирование Android отключено.</string>
+    <string name="telemetry_toggle">Отправлять диагностику</string>
+    <string name="telemetry_toggle_hint">Ошибки подключения, сбои и зависания, без адресов сайтов и трафика</string>
+    <string name="telemetry_report">Отправить отчёт</string>
+    <string name="telemetry_report_sent">Отчёт отправлен. Код: %1$s\nПерешли этот код в поддержку.</string>
+    <string name="telemetry_report_pending">Отчёт сохранён. Код: %1$s\nОн уйдёт, когда сервер станет доступен. Перешли этот код в поддержку.</string>
+    <string name="telemetry_copy">Скопировать код</string>
     <string name="licenses">Лицензии открытого ПО</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
     <string name="support">Поддержка</string>
     <string name="consent_title">Перед подключением</string>
-    <string name="consent_body">Wayveil использует разрешение Android на VPN и отправляет выбранный режимом маршрутизации сетевой трафик по зашифрованному соединению на сервер из твоего профиля. Сервер обрабатывает этот трафик и может видеть твой исходный IP-адрес, время подключений, адреса назначения и DNS-запросы.\n\nCloudflare получает DNS-запросы и проверки HTTPS-соединения для разрешения адресов и проверки доступа в интернет. Wayveil не продаёт и не использует данные VPN для рекламы или аналитики.\n\nИмпортируй профили только от людей, которым доверяешь.</string>
+    <string name="consent_body">Wayveil использует разрешение Android на VPN и отправляет сетевой трафик выбранных тобой приложений, кроме локальных адресов и сайтов, которые идут напрямую, по зашифрованному соединению на сервер из твоего профиля. Сервер обрабатывает этот трафик и может видеть твой исходный IP-адрес, время подключений, адреса назначения и DNS-запросы.\n\nCloudflare получает DNS-запросы и проверки HTTPS-соединения для разрешения адресов и проверки доступа в интернет. Имена сайтов, которые идут напрямую, разрешает Яндекс DNS, а если он не отвечает — Cloudflare. Wayveil не продаёт и не использует данные VPN для рекламы или аналитики.\n\nЧтобы находить ошибки, приложение отправляет на сервер Wayveil технический журнал: состояния подключения, коды ошибок, тип сети и сбои приложения, без адресов сайтов и трафика. Это можно отключить в разделе «О приложении».\n\nИмпортируй профили только от людей, которым доверяешь.</string>
     <string name="agree_connect">Согласен, продолжить</string>
     <string name="vpn_channel">VPN-соединение</string>
     <string name="start_failed">Не удалось запустить VPN. Проверь профиль, сертификат и разрешение на VPN.</string>
@@ -61,12 +105,20 @@
     <string name="disconnect_first">Отключись перед импортом другого профиля.</string>
     <string name="scan_prompt">Wayveil · QR-код</string>
     <string name="dismiss_error">Закрыть сообщение</string>
-    <string name="node_catalog">НОДЫ</string>
+    <string name="node_catalog">ДОСТУП</string>
+    <string name="choose_server">Выбор сервера</string>
+    <string name="server_port_speed">Порт %1$s</string>
+    <string name="server_activating">Подготовка сервера…</string>
+    <string name="server_connected">Подключён</string>
+    <string name="node_automatic">Авто</string>
+    <string name="route_all">Все сайты через VPN</string>
+    <string name="server_russia_exit">При выборе России все сайты в выбранных приложениях идут через VPN. Исключения сохраняются для других серверов.</string>
+    <string name="node_automatic_order">Сначала Нидерланды, затем США</string>
     <string name="activate_device">Согласен, активировать</string>
     <string name="activation_disclosure">При активации ChromVoid на link.chromvoid.com получает случайный идентификатор установки, модель устройства и данные доступа. Сервис хранит эту регистрацию и сведения о соединениях, чтобы предоставлять VPN-доступ и соблюдать лимит устройств. Отключение доступа отзывает регистрацию этой установки, но не удаляет сохранённую запись на сервере. Как запросить удаление — в политике конфиденциальности.</string>
     <string name="access_activating">Активируем… Ожидаем синхронизацию ноды.</string>
     <string name="access_valid_until">Доступ до %1$s</string>
-    <string name="no_nodes">Доступных нод пока нет. Обнови каталог чуть позже.</string>
+    <string name="no_nodes">Пока нет доступных серверов. Обнови список чуть позже.</string>
     <string name="refresh_catalog">Обновить каталог</string>
     <string name="catalog_refreshing">Обновляем…</string>
     <string name="remove_access">Отключить устройство</string>
@@ -80,6 +132,7 @@
     <string name="already_activated">Устройство уже активировано. Перед другим приглашением отключи текущий доступ.</string>
     <string name="access_rate_limited">Слишком много попыток активации. Попробуй через минуту.</string>
     <string name="access_network_error">Не удалось связаться с сервером доступа. Проверь сеть и повтори попытку.</string>
+    <string name="other_vpn_active">Не удалось связаться с сервером доступа. Похоже, включён другой VPN — выключи его и повтори попытку.</string>
     <string name="connection_title">Подключение</string>
     <string name="routing_title">Маршрутизация</string>
     <string name="own_profile">Свой профиль</string>
@@ -89,4 +142,73 @@
     <string name="source_file">Файл</string>
     <string name="clipboard_empty">В буфере обмена нет текста.</string>
     <string name="routing_exceptions_count">Исключения: %1$d</string>
+    <string name="export_profile">Экспортировать профиль</string>
+    <string name="export_profile_title">Экспорт профиля</string>
+    <string name="export_profile_warning">Откройте эту ссылку или отсканируйте QR-код в Wayveil на другом устройстве. В ссылке есть пароль профиля: подключиться по ней может любой, у кого она окажется, поэтому передавайте её только на свои устройства.</string>
+    <string name="copy_link">Скопировать ссылку</string>
+    <string name="copied">Скопировано</string>
+    <string name="share">Поделиться</string>
+    <string name="export_profile_too_large">Профиль не помещается в QR-код. Скопируйте ссылку или поделитесь ею.</string>
+    <string name="statistics">Статистика</string>
+    <string name="stats_server">Сервер</string>
+    <string name="stats_location">Расположение</string>
+    <string name="stats_address">Адрес</string>
+    <string name="stats_protocol">Протокол</string>
+    <string name="stats_protocol_value">Hysteria2 · UDP</string>
+    <string name="stats_protocol_reality">VLESS · REALITY · TCP</string>
+    <string name="stats_protocol_xhttp">VLESS · XHTTP · TCP</string>
+    <string name="stats_protocol_cdn">VLESS · XHTTP · CDN</string>
+    <string name="whitelist_status_connected">Подключено через обход белых списков</string>
+    <string name="whitelist_status_blocked">Включены белые списки</string>
+    <string name="whitelist_title">У оператора включены белые списки</string>
+    <string name="whitelist_quota_left">Обход через CDN · осталось %1$s из %2$s до %3$s</string>
+    <string name="whitelist_exhausted_title">Лимит обхода белых списков исчерпан</string>
+    <string name="whitelist_exhausted_hint">VPN вернётся, когда оператор снимет списки, или %1$s.</string>
+    <string name="whitelist_unavailable_hint">Обход сейчас недоступен. Пробуем снова каждые 5 минут и при смене сети.</string>
+    <string name="fallback_status_connected">Подключено через CDN</string>
+    <string name="fallback_title">Прямое подключение в этой сети не проходит</string>
+    <string name="stats_port_speed">Скорость порта</string>
+    <string name="stats_port_hint">Номинальная скорость порта сервера, а не гарантия скорости.</string>
+    <string name="stats_latency">Задержка</string>
+    <string name="stats_now">Сейчас</string>
+    <string name="stats_median">Медиана</string>
+    <string name="stats_latency_value">%1$s мс</string>
+    <string name="stats_speed">Скорость</string>
+    <string name="stats_median_download">Медиана скачивания</string>
+    <string name="stats_peak">Пик</string>
+    <string name="stats_speed_hint">Медиана — по секундам, когда шло скачивание.</string>
+    <string name="stats_traffic">Трафик через VPN</string>
+    <string name="stats_session">За сессию</string>
+    <string name="stats_month">За месяц</string>
+    <string name="stats_total">Всего</string>
+    <string name="stats_since">с %1$s</string>
+    <string name="stats_traffic_value">↓ %1$s\u0020\u0020↑ %2$s</string>
+    <string name="stats_unavailable">—</string>
+    <string-array name="stats_byte_units">
+        <item>Б</item>
+        <item>КБ</item>
+        <item>МБ</item>
+        <item>ГБ</item>
+        <item>ТБ</item>
+    </string-array>
+    <string-array name="stats_speed_units">
+        <item>Кбит/с</item>
+        <item>Мбит/с</item>
+        <item>Гбит/с</item>
+    </string-array>
+    <string name="update_available">Доступна новая версия</string>
+    <string name="update_download">Скачать из Google Play</string>
+    <string name="update_open_store">Открыть Google Play</string>
+    <string name="update_pending">Ожидание загрузки…</string>
+    <string name="update_downloading">Загрузка обновления</string>
+    <string name="update_downloading_progress">%1$d%%</string>
+    <string name="update_downloading_hint">Во время загрузки можно пользоваться VPN.</string>
+    <string name="update_ready">Обновление загружено</string>
+    <string name="update_ready_hint">После установки Wayveil перезапустится.</string>
+    <string name="update_ready_hint_vpn">Wayveil перезапустится, и VPN на время отключится.</string>
+    <string name="update_install">Установить сейчас</string>
+    <string name="update_installing">Установка обновления…</string>
+    <string name="update_failed">Не удалось обновить Wayveil</string>
+    <string name="auto_update_hint">Включите автообновление</string>
+    <string name="auto_update_hint_steps">Google Play → ⋮ → Автообновление</string>
 </resources>
