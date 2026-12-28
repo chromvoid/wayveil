@@ -26,7 +26,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var reportedRetry: String?
     private var online = true
     private var awake = true
-    private var metrics = TunnelMetrics(totals: ProfileStore.tunnelMetricsTotals)
+    private var metrics = TunnelMetrics()
+    #if WAYVEIL_SYSTEM_EXTENSION
+    private var directState: DirectTunnelState?
+    private var accessStore: (any AccessStorage)? { directState }
+    private var overrides: RoutingOverrides { directState?.overrides ?? .empty }
+    #else
+    private var accessStore: (any AccessStorage)? { AccessStore() }
+    private var overrides: RoutingOverrides { (try? RoutingOverrideStore.read()) ?? .empty }
+    #endif
     private var lastMetricsSample = Date.distantPast
     private var startupTask: Task<Void, Never>?
     private var accessTask: Task<Void, Never>?
@@ -63,10 +71,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             accessError = nil
             do {
                 guard phase != .stopping else { throw CancellationError() }
-                if try AccessStore().readAccess() != nil {
-                    let manager = AccessManager()
+                #if WAYVEIL_SYSTEM_EXTENSION
+                directState = try DirectTunnelState(options: options)
+                #endif
+                guard let store = accessStore else { throw ProfileError.invalid }
+                if try store.readAccess() != nil {
+                    let manager = AccessManager(store: store)
                     accessManager = manager
+                    #if WAYVEIL_SYSTEM_EXTENSION
+                    let pauses = NodePauses(read: { nil }, write: { _ in })
+                    #else
                     let pauses = NodePauses.stored()
+                    #endif
                     self.pauses = pauses
                     failover = NodeFailover(pauses: pauses)
                     let platform = TunnelPlatform(provider: self, session: sessionID)
@@ -89,7 +105,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                         }
                     }
                 } else {
-                    guard let profile = try ProfileStore.read() else { throw failure("A connection profile is required.") }
+                    #if WAYVEIL_SYSTEM_EXTENSION
+                    let saved = directState?.profile
+                    #else
+                    let saved = try ProfileStore.read()
+                    #endif
+                    guard let profile = saved else { throw failure("A connection profile is required.") }
                     try startConnection(profile: profile)
                 }
             } catch { startFailed(error) }
@@ -126,7 +147,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private func startConnection(profile: ConnectionProfile) throws {
         let base = try RoutingDocument.bundled()
-        let overrides = (try? RoutingOverrideStore.read()) ?? .empty
+        let overrides = self.overrides
         let platform = TunnelPlatform(provider: self, session: sessionID)
         self.platform = platform
         guard phase != .stopping else { throw CancellationError() }
@@ -144,7 +165,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
      */
     private func startManaged(_ plan: NodePlan, found: NodeCandidates) throws {
         let base = try RoutingDocument.bundled()
-        let overrides = (try? RoutingOverrideStore.read()) ?? .empty
+        let overrides = self.overrides
         guard let platform, let failover else { throw CancellationError() }
         failover.catalog(now: uptime, found: found)
         // The cores start one after another on this queue, which no catalog reaches before the tunnel runs.
@@ -215,7 +236,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                        base: RoutingDocument, overrides: RoutingOverrides) throws {
         guard let platform else { try? engine.close(); throw CancellationError() }
         self.engine = engine
+        #if WAYVEIL_SYSTEM_EXTENSION
+        metrics = TunnelMetrics(totals: directState?.totals)
+        #else
         metrics = TunnelMetrics(totals: ProfileStore.tunnelMetricsTotals)
+        #endif
         lastMetricsSample = .distantPast
         guard phase != .stopping else { throw CancellationError() }
         try platform.configureTunnel()
@@ -468,7 +493,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         guard switchID == id else { return }
         let retrying: Bool
         if failover, let generation, generation != networkGeneration || !online || !awake,
-           (try? AccessStore().readAccess())?.pinned == false {
+           (try? accessStore?.readAccess())?.pinned == false {
             retrying = phase == .reconnecting
         } else { retrying = false }
         switchID = nil
@@ -483,7 +508,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func closeEngine() {
         if let engine {
             metrics.recordTraffic(downloadBytes: engine.proxyRxBytes(), uploadBytes: engine.proxyTxBytes())
+            #if !WAYVEIL_SYSTEM_EXTENSION
             ProfileStore.tunnelMetricsTotals = metrics.totals
+            #endif
             try? engine.close()
         }
         engine = nil
@@ -514,7 +541,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private func startAllowed(_ attempt: NodeAttempt, found: NodeCandidates, leaving: Bool) -> Bool {
-        guard let access = try? AccessStore().readAccess(), phase != .stopping else { return false }
+        guard let access = try? accessStore?.readAccess(), phase != .stopping else { return false }
         return NodeChoice.startAllowed(attempt, found: found, pinnedTo: access.pinned ? access.node : nil,
             leaving: leaving, reconnecting: phase == .reconnecting && online && awake)
     }
@@ -561,22 +588,28 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func preferredEndpoint(_ node: CatalogNode?) -> String? {
+        #if WAYVEIL_SYSTEM_EXTENSION
+        return nil
+        #else
         guard let node, let platform else { return nil }
         let key = "\(node.id)/\(platform.networkKey())"
         let age = Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: key + "/confirmed")
         guard age >= 0, age < 6 * 3600 else { return nil }
         return UserDefaults.standard.string(forKey: key)
+        #endif
     }
 
     private func rememberEndpoint(_ engine: MobileEngine, node: CatalogNode?, networkKey: String) {
         guard let node else { return }
         let endpoint = engine.activeEndpoint()
         guard !endpoint.isEmpty else { return }
+        #if !WAYVEIL_SYSTEM_EXTENSION
         if preferredEndpoint(node) != endpoint {
             let key = "\(node.id)/\(networkKey)"
             UserDefaults.standard.set(endpoint, forKey: key)
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key + "/confirmed")
         }
+        #endif
         let addresses = Date().timeIntervalSince1970 - measurement.resolvedAt < NodeChoice.directMemory ? measurement.addresses : [:]
         if NodeChoice.onDirect(node, endpoint: endpoint, addresses: addresses) { Self.directPass.reset() }
     }
@@ -670,7 +703,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     if let latency { self.metrics.recordLatency(latency) }
                     self.metrics.recordTraffic(downloadBytes: downloadBytes, uploadBytes: uploadBytes, at: sampledAt)
                     self.lastMetricsSample = sampledAt
+                    #if !WAYVEIL_SYSTEM_EXTENSION
                     ProfileStore.tunnelMetricsTotals = self.metrics.totals
+                    #endif
                 }
                 guard self.awake, generation == self.networkGeneration else {
                     self.requestProbe()
@@ -722,11 +757,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         } else if messageData == Data("access_error".utf8) {
             workQueue.async { [self] in completionHandler?(Data((accessError ?? "").utf8)) }
         } else if messageData == Data("selection_changed".utf8) {
+            #if WAYVEIL_SYSTEM_EXTENSION
+            completionHandler?(nil)
+            #else
             workQueue.async { [self] in
                 // Reuse the regular catalog handover and keep forwarding until the new core is ready.
                 if engine != nil, phase != .stopping { monitorAccess(immediate: true) }
                 completionHandler?(nil)
             }
+            #endif
         } else if messageData == Data("metrics".utf8) {
             workQueue.async { [self] in
                 guard let engine else { completionHandler?(nil); return }
@@ -749,7 +788,30 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     requestProbe()
                 }
             }
-        } else { completionHandler?(nil) }
+        } else {
+            #if WAYVEIL_SYSTEM_EXTENSION
+            workQueue.async { [self] in
+                guard let directState, let manager = accessManager, engine != nil, phase != .stopping else {
+                    completionHandler?(nil)
+                    return
+                }
+                Task {
+                    do { try await directState.applySelection(messageData, to: manager) }
+                    catch { completionHandler?(nil); return }
+                    workQueue.async { [self] in
+                        guard self.directState === directState, engine != nil, phase != .stopping else {
+                            completionHandler?(nil)
+                            return
+                        }
+                        monitorAccess(immediate: true)
+                        completionHandler?(Data("ok".utf8))
+                    }
+                }
+            }
+            #else
+            completionHandler?(nil)
+            #endif
+        }
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
@@ -830,6 +892,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         startupTask?.cancel(); startupTask = nil
         accessTask?.cancel(); accessTask = nil
         accessManager = nil
+        #if WAYVEIL_SYSTEM_EXTENSION
+        directState = nil
+        activeOverrides = .empty
+        Self.directPass.reset()
+        #endif
         active = nil
         failover = nil
         pauses = nil
@@ -842,7 +909,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         platform?.stopForwarding()
         if let engine {
             metrics.recordTraffic(downloadBytes: engine.proxyRxBytes(), uploadBytes: engine.proxyTxBytes())
+            #if !WAYVEIL_SYSTEM_EXTENSION
             ProfileStore.tunnelMetricsTotals = metrics.totals
+            #endif
             try? engine.close()
         }
         engine = nil

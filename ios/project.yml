@@ -151,6 +151,67 @@ targets:
       - framework: Frameworks/HevSocks5Tunnel.xcframework
         embed: false
       - sdk: Network.framework
+  WayveilMacDirect:
+    type: application
+    productName: Wayveil
+    platform: macOS
+    sources:
+      - path: App
+        excludes:
+          - QRScanner.swift
+          - Resources/LaunchScreen.storyboard
+      - Shared
+      - path: ../routing/default-rules.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chromvoid.wayveil.mac
+        PRODUCT_NAME: Wayveil
+        INFOPLIST_FILE: Configuration/MacDirect-App-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Configuration/MacDirectApp.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: '0.1.1'
+        CURRENT_PROJECT_VERSION: '1'
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WAYVEIL_DIRECT
+        ARCHS: [arm64, x86_64]
+        ONLY_ACTIVE_ARCH: NO
+    dependencies:
+      - target: PacketTunnelMacDirect
+        embed: true
+      - sdk: MetalKit.framework
+      - sdk: SystemExtensions.framework
+  PacketTunnelMacDirect:
+    type: system-extension
+    productName: com.chromvoid.wayveil.mac.tunnel
+    platform: macOS
+    sources:
+      - DirectExtension
+      - Tunnel
+      - Shared
+      - path: App/Resources/PrivacyInfo.xcprivacy
+      - path: ../routing/default-rules.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chromvoid.wayveil.mac.tunnel
+        INFOPLIST_FILE: Configuration/MacDirect-Tunnel-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Configuration/MacDirectTunnel.entitlements
+        PRODUCT_NAME: com.chromvoid.wayveil.mac.tunnel
+        PRODUCT_MODULE_NAME: PacketTunnelMacDirect
+        MARKETING_VERSION: '0.1.1'
+        CURRENT_PROJECT_VERSION: '1'
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WAYVEIL_DIRECT WAYVEIL_SYSTEM_EXTENSION
+        ARCHS: [arm64, x86_64]
+        ONLY_ACTIVE_ARCH: NO
+        OTHER_LDFLAGS: ['$(inherited)', '-ObjC', '-lresolv']
+    dependencies:
+      - framework: Frameworks/WayveilCore.xcframework
+        embed: false
+      - framework: Frameworks/HevSocks5Tunnel.xcframework
+        embed: false
+      - sdk: Network.framework
   WayveilMacTests:
     type: bundle.unit-test
     platform: macOS
@@ -188,3 +249,7 @@ schemes:
         WayveilMacTests: [test]
     test:
       targets: [WayveilMacTests]
+  WayveilMacDirect:
+    build:
+      targets:
+        WayveilMacDirect: all

@@ -44,6 +44,17 @@ Use the Android prerequisites above on a Mac with Xcode 27 and XcodeGen. The ful
 
 Choose Wayveil for iOS 16+ or WayveilMac for macOS 13+. Device builds require a signing team, matching bundle identifiers, Network Extension and shared Keychain entitlements. The macOS packet tunnel uses an app extension for Mac App Store distribution.
 
+### Developer ID distribution for macOS
+
+Use the WayveilMacDirect scheme for the separately signed app. It embeds a packet tunnel system extension. Both targets require matching Developer ID provisioning profiles with the Network Extensions capability and a shared app group. The app also needs System Extension Install. Configure your own bundle identifiers and signing team for both targets before distribution. Keep the provider identifier in AppIdentity in sync.
+
+For a compile-only check, use a separate build directory from WayveilMac.
+
+    xcodebuild -project ios/Wayveil.xcodeproj -scheme WayveilMacDirect -configuration Release \
+      -destination 'generic/platform=macOS' -derivedDataPath .local/mac-direct CODE_SIGNING_ALLOWED=NO build
+
+To use a signed, notarized release, move Wayveil.app to Applications before opening it. Start connections in Wayveil and approve the network extension and VPN configuration when macOS asks. This edition uses separate Keychain storage from the store app. The app sends connection details to the system extension in memory at startup, so a connection cannot start on demand from System Settings.
+
 ## Source and licenses
 
 Run `shasum -a 256 -c SOURCE-SHA256SUMS` from the repository root to verify the snapshot. Build scripts fetch pinned dependencies, including [Hysteria](https://github.com/chromvoid/hysteria) and [HEV](https://github.com/heiher/hev-socks5-tunnel). Network access is required on a clean machine.

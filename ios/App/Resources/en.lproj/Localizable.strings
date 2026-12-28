@@ -73,6 +73,10 @@
 "consent_body" = "You can use your own profile without registering. Activating an invitation sends the invitation token, a random installation ID and API token, your device model, platform and app version to ChromVoid at link.chromvoid.com. ChromVoid keeps the device record after you revoke access. The app refreshes the catalog and access tickets with the API token, even in the background. In reports to ChromVoid, nodes count each Hysteria2 connection under your device ID and add one if you are online using VLESS.\n\nYour profile server or managed node carries VPN traffic and can see destination addresses. Local addresses use your regular connection. Listed Russian sites go directly and other public sites use the VPN unless you set a site exception.\n\nCloudflare handles tunneled DNS and connection checks. Yandex resolves names for sites opened directly, with Cloudflare as a fallback. Before the VPN starts, automatic selection can look up node names using system DNS and contact candidates on TCP port 443. Even an unselected node can see your IP address. Wayveil has no advertising or analytics. Only use profiles you trust.";
 "agree_connect" = "Agree and continue";
 "vpn_channel" = "VPN connection";
+"extension_selection_pending" = "Server choice saved. Reconnect to apply it.";
+"extension_approval" = "Allow the Wayveil network extension in System Settings to connect.";
+"extension_reboot" = "Restart your Mac to finish installing the Wayveil network extension.";
+"extension_location" = "Move Wayveil to Applications and open it there.";
 "start_failed" = "Could not start the VPN. Check the profile, certificate, and VPN permission.";
 "profile_or_permission_required" = "Import a profile and allow the VPN connection first.";
 "permission_denied" = "VPN permission was not granted. Tap Connect to try again.";

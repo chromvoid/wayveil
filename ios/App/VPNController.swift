@@ -31,6 +31,10 @@ final class VPNController: ObservableObject {
     var liveDownloadBps: Double? { history.samples.last?.download }
     var liveUploadBps: Double? { history.samples.last?.upload }
     @Published var error: String?
+    #if os(macOS) && WAYVEIL_DIRECT
+    private let extensionActivation = TunnelExtensionActivation()
+    private var selectionRequest: UUID?
+    #endif
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
     private var timer: Timer?
@@ -135,6 +139,15 @@ final class VPNController: ObservableObject {
     private func loadManager() async throws -> NETunnelProviderManager? {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
         guard let configuration = managers.first(where: { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == AppIdentity.tunnelIdentifier }) else { return nil }
+        #if os(macOS) && WAYVEIL_DIRECT
+        // A system extension needs fresh, in-memory connection inputs from this app.
+        if configuration.isOnDemandEnabled || configuration.onDemandRules?.isEmpty == false {
+            configuration.isOnDemandEnabled = false
+            configuration.onDemandRules = nil
+            try await configuration.saveToPreferences()
+            try await configuration.loadFromPreferences()
+        }
+        #endif
         if let tunnel = configuration.protocolConfiguration as? NETunnelProviderProtocol,
            [.invalid, .disconnected].contains(configuration.connection.status),
            configuration.localizedDescription != "Wayveil" || tunnel.serverAddress != "Wayveil" {
@@ -198,10 +211,29 @@ final class VPNController: ObservableObject {
             throw error
         }
         await publishAccessState()
-        // The extension also picks up saved changes on its next regular refresh.
         if phase.running, let session = manager?.connection as? NETunnelProviderSession {
+            #if os(macOS) && WAYVEIL_DIRECT
+            let identifier = UUID()
+            selectionRequest = identifier
+            let finish: (Data?) -> Void = { [weak self] data in
+                Task { @MainActor in
+                    guard let self, self.selectionRequest == identifier else { return }
+                    self.selectionRequest = nil
+                    guard self.phase.running, session === self.manager?.connection else { return }
+                    if data != Data("ok".utf8) { self.error = L("extension_selection_pending") }
+                    else if self.error == L("extension_selection_pending") { self.error = nil }
+                }
+            }
+            do {
+                guard let access else { throw AccessFailure("load_failed") }
+                try session.sendProviderMessage(DirectTunnelState.selectionMessage(access), responseHandler: finish)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(nil) }
+            } catch { finish(nil) }
+            #else
+            // The app extension also picks up saved changes on its next regular refresh.
             do { try session.sendProviderMessage(Data("selection_changed".utf8)) }
             catch { throw AccessFailure("selection_pending") }
+            #endif
         }
     }
 
@@ -281,6 +313,19 @@ final class VPNController: ObservableObject {
         connectionTask = Task {
             defer { connectionTask = nil }
             do {
+                #if os(macOS) && WAYVEIL_DIRECT
+                try Task.checkCancellation()
+                let message = await extensionActivation.activate { [weak controller = self] in
+                    controller?.error = L("extension_approval")
+                }
+                if error == L("extension_approval") { error = nil }
+                try Task.checkCancellation()
+                if let message {
+                    phase = .error
+                    error = message
+                    return
+                }
+                #endif
                 let configuration = try await loadManager() ?? NETunnelProviderManager()
                 try Task.checkCancellation()
                 if [.connecting, .connected, .reasserting, .disconnecting].contains(configuration.connection.status) {
@@ -309,6 +354,8 @@ final class VPNController: ObservableObject {
                 if ![.connecting, .connected, .reasserting].contains(session.status) {
                     #if os(iOS)
                     try session.startTunnel(options: VPNDiagnostics.startOptions(source, action: action))
+                    #elseif os(macOS) && WAYVEIL_DIRECT
+                    try session.startTunnel(options: DirectTunnelState.startOptions())
                     #else
                     try session.startTunnel(options: nil)
                     #endif
@@ -338,6 +385,10 @@ final class VPNController: ObservableObject {
         disconnectRequested = true
         let pendingStart = connectionTask
         pendingStart?.cancel()
+        #if os(macOS) && WAYVEIL_DIRECT
+        extensionActivation.cancel()
+        selectionRequest = nil
+        #endif
         resetLiveMetrics()
         requestID = nil
         phase = .stopping
@@ -458,6 +509,16 @@ final class VPNController: ObservableObject {
                     self.resetLiveMetrics()
                     return
                 }
+                #if os(macOS) && WAYVEIL_DIRECT
+                guard session === self.manager?.connection else { return }
+                if let node = snapshot.nodeID, let access = self.access, !access.pinned, access.node != node,
+                   !self.accessLoading, self.selectionRequest == nil,
+                   self.catalog?.nodes.contains(where: { $0.id == node && !$0.manualOnly }) == true {
+                    try? await self.accessManager.saveCurrent(node)
+                    self.reloadAccess()
+                    guard self.phase == .connected, session === self.manager?.connection else { return }
+                }
+                #endif
                 self.history.record(snapshot)
                 // Live node and transport belong to the running extension only.
                 snapshot.nodeID = nil

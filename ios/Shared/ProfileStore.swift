@@ -3,7 +3,11 @@ import Security
 
 enum AppIdentity {
     static let keychainAccessGroup = Bundle.main.object(forInfoDictionaryKey: "WayveilKeychainAccessGroup") as! String
+    #if WAYVEIL_DIRECT
+    static let tunnelIdentifier = "com.chromvoid.wayveil.mac.tunnel"
+    #else
     static let tunnelIdentifier = "com.chromvoid.vpn.Tunnel"
+    #endif
     static let coreVersion = "Hysteria2 (630b9361 + ISP)"
 }
 

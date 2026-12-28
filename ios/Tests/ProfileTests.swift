@@ -665,6 +665,38 @@ extension ProfileTests {
 }
 
 extension ProfileTests {
+    #if os(macOS)
+    func testDirectTunnelAcceptsOnlyTheStartingDevicesData() async throws {
+        XCTAssertThrowsError(try DirectTunnelState(options: nil))
+        let overrides = try RoutingOverrides.empty.adding("example.com", to: .direct)
+        let standalone = try DirectTunnelState(options: DirectTunnelState.startOptions(
+            access: nil, catalog: nil, profile: accessProfile, overrides: overrides))
+        XCTAssertEqual(standalone.profile, accessProfile)
+        XCTAssertEqual(standalone.overrides, overrides)
+        XCTAssertNil(standalone.readAccess())
+
+        let access = DeviceAccess(installation: "installation", token: "secret", device: "device-one")
+        let foreign = DeviceAccess(installation: "other", token: "other-secret", device: "device-two")
+        let catalog = try accessCatalogJSON()
+        XCTAssertThrowsError(try DirectTunnelState(options: DirectTunnelState.startOptions(
+            access: foreign, catalog: catalog, profile: nil, overrides: .empty)))
+        let state = try DirectTunnelState(options: DirectTunnelState.startOptions(
+            access: access, catalog: catalog, profile: nil, overrides: .empty))
+        let manager = AccessManager(store: state)
+        let message = try DirectTunnelState.selectionMessage(access.select("ready"))
+        XCTAssertNil(message.range(of: Data(access.token.utf8)))
+        try await state.applySelection(message, to: manager)
+        XCTAssertEqual(state.readAccess(), access.select("ready"))
+        do {
+            try await state.applySelection(DirectTunnelState.selectionMessage(foreign), to: manager)
+            XCTFail("Accepted another device's selection")
+        } catch let error as AccessFailure { XCTAssertEqual(error.code, "unauthorized") }
+        XCTAssertEqual(state.readAccess(), access.select("ready"))
+        try await state.applySelection(DirectTunnelState.selectionMessage(access), to: manager)
+        XCTAssertEqual(state.readAccess(), access.current("ready"))
+    }
+    #endif
+
     func testDeviceAccessRoundTripsAndKeepsIdentityAfterEnrollment() throws {
         let pending = try DeviceAccess.pending(invitationToken)
         let restored = try JSONDecoder().decode(DeviceAccess.self, from: JSONEncoder().encode(pending))
